@@ -29,7 +29,7 @@ export function PresupuestosProgreso({ items, mesISO, onPresupuestosGuardados }:
               <p className="text-xs font-bold uppercase tracking-wider text-[#5E7165]">Presupuesto Asignado</p>
               <Target className="h-4 w-4 text-[#317D7D]" />
             </div>
-            <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#1C3028]">
+            <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#1C3028] money-value">
               {formatearMonto(limiteTotal)}
             </p>
             <p className="text-[11px] text-[#7A897D] mt-1">En {conLimite.length} categorías con límite</p>
@@ -42,7 +42,7 @@ export function PresupuestosProgreso({ items, mesISO, onPresupuestosGuardados }:
                 {limiteTotal > 0 ? `${Math.round((gastoTotal / limiteTotal) * 100)}%` : "0%"}
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#1C3028]">
+            <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#1C3028] money-value">
               {formatearMonto(gastoTotal)}
             </p>
             <p className="text-[11px] text-[#7A897D] mt-1">En categorías con límite fijado</p>
@@ -65,7 +65,7 @@ export function PresupuestosProgreso({ items, mesISO, onPresupuestosGuardados }:
                 {limiteTotal < gastoTotal ? "Excedido" : "Bajo control"}
               </span>
             </div>
-            <p className={`text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 ${
+            <p className={`text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 money-value ${
               limiteTotal < gastoTotal ? "text-[#AA524A]" : "text-[#286F50]"
             }`}>
               {formatearMonto(redondearMonto(limiteTotal - gastoTotal))}

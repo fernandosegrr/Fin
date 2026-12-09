@@ -233,6 +233,7 @@ model CuentaFinanciera {
   limitePreferente   Decimal   @default(25000) @map("limite_preferente") @db.Decimal
   limiteSegundoTramo Decimal   @default(1000000) @map("limite_segundo_tramo") @db.Decimal
   plan               String?
+  rendimientoAutomatico Boolean @default(true) @map("rendimiento_automatico")
   creadoEn           DateTime  @default(now()) @map("creado_en") @db.Timestamptz
 
   @@unique([userId, codigo])

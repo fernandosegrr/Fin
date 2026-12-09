@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Plus, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, Check, ChevronDown, Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { actualizarTransaccion, crearCategoria, crearCliente, crearTransaccion, eliminarTransaccion, obtenerDeudasPendientes } from "@/app/dashboard/actions";
 import { CategoryManagerModal } from "../category-manager-modal";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { hoyISOEnMexico } from "@/lib/dates";
 import { parsearMonto } from "@/lib/format";
 import { naturalezaDe } from "@/lib/finance/ledger";
@@ -14,98 +15,711 @@ import { useEscapeKey } from "@/lib/use-escape-key";
 import { destinoDelGasto, etiquetasConDestino, ETIQUETAS_DESTINO, DESTINOS_GASTO, NOMBRES_DESTINO, type DestinoGasto } from "@/lib/finance/spending";
 
 const campo = "mt-1 w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-3 py-2.5 text-sm focus:outline-none focus:border-[#286F50]";
-interface Props { categorias: Categoria[]; clientes: Cliente[]; cuentas: CuentaFinanciera[]; transaccion?: TransaccionConCategoria | null; onCerrar: () => void; onGuardado?: () => void; }
 
-export function AccountTransactionForm({ categorias, clientes, cuentas, transaccion: t, onCerrar, onGuardado }: Props) {
-  const [naturaleza, setNaturaleza] = useState<NaturalezaMovimiento>(t ? naturalezaDe(t) : "egreso");
-  const [categoriaId, setCategoriaId] = useState(t?.categoria_id || "");
-  const [descripcion, setDescripcion] = useState(t?.descripcion || "");
-  const [monto, setMonto] = useState(t ? String(t.monto) : "");
-  const [cuentaId, setCuentaId] = useState(t?.cuenta_id || cuentas.find(c => c.codigo === (t?.metodo_pago === "efectivo" ? "efectivo" : "principal"))?.id || "");
-  const [destino, setDestino] = useState(t?.cuenta_destino_id || cuentas.find(c => c.tipo === "ahorro")?.id || "");
+const MODOS_PRINCIPALES: { id: NaturalezaMovimiento; label: string }[] = [
+  { id: "egreso", label: "Gasto" },
+  { id: "ingreso", label: "Ingreso" },
+  { id: "traspaso", label: "Traspaso" },
+];
+
+const MODOS_AVANZADOS = NATURALEZAS.filter(
+  n => n !== "egreso" && n !== "ingreso" && n !== "traspaso",
+);
+
+export interface ValoresInicialesMovimiento {
+  naturaleza?: NaturalezaMovimiento;
+  monto?: string;
+  descripcion?: string;
+  categoriaId?: string;
+  cuentaId?: string;
+  paraQuien?: DestinoGasto;
+}
+
+interface Props {
+  categorias: Categoria[];
+  clientes: Cliente[];
+  cuentas: CuentaFinanciera[];
+  transaccion?: TransaccionConCategoria | null;
+  valoresIniciales?: ValoresInicialesMovimiento;
+  onCerrar: () => void;
+  onGuardado?: () => void;
+}
+
+export function AccountTransactionForm({
+  categorias,
+  clientes,
+  cuentas,
+  transaccion: t,
+  valoresIniciales,
+  onCerrar,
+  onGuardado,
+}: Props) {
+  const cuentasActivas = useMemo(() => cuentas.filter(c => !c.archivada), [cuentas]);
+  const cuentaPrincipalDefault = useMemo(
+    () => cuentasActivas.find(c => c.codigo === "principal")?.id || cuentasActivas[0]?.id || "",
+    [cuentasActivas],
+  );
+  const cuentaAhorroDefault = useMemo(
+    () => cuentasActivas.find(c => c.tipo === "ahorro")?.id || cuentasActivas.find(c => c.id !== cuentaPrincipalDefault)?.id || "",
+    [cuentasActivas, cuentaPrincipalDefault],
+  );
+
+  const naturalezaInicial: NaturalezaMovimiento = t
+    ? naturalezaDe(t)
+    : valoresIniciales?.naturaleza ?? "egreso";
+  const [naturaleza, setNaturaleza] = useState<NaturalezaMovimiento>(naturalezaInicial);
+  const [mostrarOtrosTipos, setMostrarOtrosTipos] = useState(
+    !["egreso", "ingreso", "traspaso"].includes(naturalezaInicial),
+  );
+  const [categoriaId, setCategoriaId] = useState(t?.categoria_id || valoresIniciales?.categoriaId || "");
+  const [sugeridaAuto, setSugeridaAuto] = useState(false);
+  const [descripcion, setDescripcion] = useState(t?.descripcion || valoresIniciales?.descripcion || "");
+  const [monto, setMonto] = useState(t ? String(t.monto) : valoresIniciales?.monto ?? "");
+  const [cuentaId, setCuentaId] = useState(
+    t?.cuenta_id ||
+      valoresIniciales?.cuentaId ||
+      cuentas.find(c => c.codigo === (t?.metodo_pago === "efectivo" ? "efectivo" : "principal"))?.id ||
+      cuentaPrincipalDefault,
+  );
+  const [destino, setDestino] = useState(t?.cuenta_destino_id || cuentaAhorroDefault);
   const [fecha, setFecha] = useState(t?.fecha || hoyISOEnMexico());
-  const [clienteId, setClienteId] = useState(t?.cliente_id || ""); const [clienteNuevo, setClienteNuevo] = useState("");
-  const [etiquetas, setEtiquetas] = useState(t?.etiquetas?.join(", ") || "");
-  const [paraQuien, setParaQuien] = useState<DestinoGasto>(t ? destinoDelGasto(t) : "personal");
+  const [clienteId, setClienteId] = useState(t?.cliente_id || "");
+  const [clienteNuevo, setClienteNuevo] = useState("");
+  const [etiquetasTexto, setEtiquetasTexto] = useState(() =>
+    (t?.etiquetas ?? []).filter(e => !Object.values(ETIQUETAS_DESTINO).includes(e)).join(", "),
+  );
+  const [paraQuien, setParaQuien] = useState<DestinoGasto>(
+    t ? destinoDelGasto(t) : valoresIniciales?.paraQuien ?? "personal",
+  );
   const [revision, setRevision] = useState(Boolean(t?.requiere_revision));
   const [motivo, setMotivo] = useState(t?.motivo_revision || "");
   const [prestamos, setPrestamos] = useState<Awaited<ReturnType<typeof obtenerDeudasPendientes>>>([]);
   const [prestamo, setPrestamo] = useState(t?.movimiento_relacionado_id || "");
-  useEffect(() => { if (naturaleza !== "pago_deuda") return; let vigente = true; obtenerDeudasPendientes().then(r => { if (vigente) setPrestamos(r); }).catch(e => { if (vigente) setError(e instanceof Error ? e.message : "No se pudieron cargar los préstamos."); }); return () => { vigente = false; }; }, [naturaleza]);
   const [soloNeto, setSoloNeto] = useState(t?.interes_bruto == null);
   const [bruto, setBruto] = useState(t?.interes_bruto == null ? "" : String(t.interes_bruto));
   const [impuesto, setImpuesto] = useState(t?.impuesto_retenido == null ? "" : String(t.impuesto_retenido));
-  const [guardando, setGuardando] = useState(false); const [error, setError] = useState<string | null>(null);
-  const [categoriasAbiertas, setCategoriasAbiertas] = useState(false); const [extras, setExtras] = useState<Categoria[]>([]);
-  const manual = useRef(Boolean(t)); const solicitud = useRef({ payload: "", id: crypto.randomUUID() });
-  const todas = useMemo(() => [...categorias, ...extras.filter(c => !categorias.some(x => x.id === c.id))], [categorias, extras]);
-  const tipo = ["ingreso", "apoyo", "rendimiento", "reembolso", "financiacion", "ajuste_entrada", "ingreso_pendiente"].includes(naturaleza) ? "ingreso" : "egreso";
-  const opciones = todas.filter(c => (!c.archivada || c.id === categoriaId) && (c.tipo === tipo || c.id === categoriaId));
-  useEscapeKey(!categoriasAbiertas && !guardando, onCerrar);
+  const [guardando, setGuardando] = useState(false);
+  const [confirmarEliminar, setConfirmarEliminar] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [categoriasAbiertas, setCategoriasAbiertas] = useState(false);
+  const [extras, setExtras] = useState<Categoria[]>([]);
+
+  const manual = useRef(Boolean(t || valoresIniciales?.categoriaId));
+  const solicitud = useRef({ payload: "", id: crypto.randomUUID() });
+
+  useEffect(() => {
+    if (naturaleza !== "pago_deuda") return;
+    let vigente = true;
+    obtenerDeudasPendientes()
+      .then(r => { if (vigente) setPrestamos(r); })
+      .catch(e => { if (vigente) setError(e instanceof Error ? e.message : "No se pudieron cargar los préstamos."); });
+    return () => { vigente = false; };
+  }, [naturaleza]);
+
+  useEffect(() => {
+    if (naturaleza === "traspaso" && (!destino || destino === cuentaId)) {
+      const alternativa = cuentasActivas.find(c => c.id !== cuentaId)?.id || "";
+      setDestino(alternativa);
+    }
+  }, [naturaleza, cuentaId, destino, cuentasActivas]);
+
+  const todas = useMemo(
+    () => [...categorias, ...extras.filter(c => !categorias.some(x => x.id === c.id))],
+    [categorias, extras],
+  );
+  const tipo = ["ingreso", "apoyo", "rendimiento", "reembolso", "financiacion", "ajuste_entrada", "ingreso_pendiente"].includes(naturaleza)
+    ? "ingreso"
+    : "egreso";
+  const opciones = useMemo(
+    () => todas.filter(c => (!c.archivada || c.id === categoriaId) && (c.tipo === tipo || c.id === categoriaId)),
+    [todas, categoriaId, tipo],
+  );
+  const categoriasRapidas = useMemo(() => {
+    const base = opciones.filter(c => !c.naturaleza || c.naturaleza === naturaleza);
+    const fuente = base.length > 0 ? base : opciones;
+    const primeras = fuente.slice(0, 6);
+    if (categoriaId && !primeras.some(c => c.id === categoriaId)) {
+      const actual = opciones.find(c => c.id === categoriaId);
+      if (actual) return [actual, ...primeras.slice(0, 5)];
+    }
+    return primeras;
+  }, [opciones, naturaleza, categoriaId]);
+
+  useEscapeKey(!categoriasAbiertas && !confirmarEliminar && !guardando, onCerrar);
+
+  function cambiarNaturaleza(nueva: NaturalezaMovimiento) {
+    setNaturaleza(nueva);
+    if (nueva === "egreso_pendiente") setParaQuien("sin_clasificar");
+    setCategoriaId("");
+    setSugeridaAuto(false);
+    manual.current = false;
+  }
+
   function seleccionarCategoria(id: string) {
-    setCategoriaId(id); manual.current = Boolean(id);
+    setCategoriaId(id);
+    setSugeridaAuto(false);
+    manual.current = Boolean(id);
     const categoria = todas.find(c => c.id === id);
     if (categoria?.naturaleza) setNaturaleza(categoria.naturaleza);
     if (categoria?.nombre === "Salidas en pareja") setParaQuien("pareja");
     else if (categoria?.naturaleza === "egreso_pendiente") setParaQuien("sin_clasificar");
     else if (categoria?.nombre === "Familia y regalos") setParaQuien("otros");
   }
+
   function concepto(valor: string) {
     setDescripcion(valor);
-    if (!manual.current) {
+    if (!manual.current && (naturaleza === "egreso" || naturaleza === "ingreso")) {
       const sugerida = sugerirCategoria(valor, todas, tipo);
       setCategoriaId(sugerida?.id || "");
+      setSugeridaAuto(Boolean(sugerida?.id));
       if (sugerida?.naturaleza) setNaturaleza(sugerida.naturaleza);
       if (sugerida?.nombre === "Salidas en pareja") setParaQuien("pareja");
     }
   }
+
+  function intercambiarCuentas() {
+    if (!destino) return;
+    const prevOrigen = cuentaId;
+    setCuentaId(destino);
+    setDestino(prevOrigen);
+  }
+
   async function guardar(e: React.FormEvent) {
-    e.preventDefault(); if (guardando) return; setGuardando(true); setError(null);
+    e.preventDefault();
+    if (guardando) return;
+    setGuardando(true);
+    setError(null);
     try {
       const cuenta = cuentas.find(c => c.id === cuentaId);
       if (!cuenta) throw new Error("Selecciona una cuenta.");
       let idCategoria = categoriaId;
       if (!idCategoria && !["ingreso", "egreso"].includes(naturaleza)) {
         const existente = todas.find(c => c.naturaleza === naturaleza && !c.archivada);
-        idCategoria = existente?.id || (await crearCategoria({ nombre: NOMBRES_NATURALEZA[naturaleza], tipo, grupo: tipo === "egreso" ? "variable" : null, naturaleza, familia: "Movimientos financieros" })).id;
+        idCategoria =
+          existente?.id ||
+          (await crearCategoria({
+            nombre: NOMBRES_NATURALEZA[naturaleza],
+            tipo,
+            grupo: tipo === "egreso" ? "variable" : null,
+            naturaleza,
+            familia: "Movimientos financieros",
+          })).id;
       }
       if (!idCategoria) throw new Error("Selecciona una categoría o escribe un concepto con una regla conocida.");
       let cli = naturaleza === "ingreso" ? clienteId || null : null;
-      if (naturaleza === "ingreso" && !cli && clienteNuevo.trim()) cli = (await crearCliente(clienteNuevo.trim())).id;
-      const importe = naturaleza === "rendimiento" && !soloNeto ? Math.round((parsearMonto(bruto) - parsearMonto(impuesto)) * 100) / 100 : parsearMonto(monto);
-      const listaEtiquetas = etiquetas.split(",").map(s => s.trim()).filter(Boolean);
-      const payload = { categoria_id: idCategoria, monto: importe, descripcion: descripcion.trim() || null, fecha, naturaleza, cuenta_id: cuentaId, cuenta_destino_id: naturaleza === "traspaso" ? destino : null, metodo_pago: cuenta.metodo_pago, cliente_id: cli, etiquetas: ["egreso", "egreso_pendiente"].includes(naturaleza) ? etiquetasConDestino(listaEtiquetas, paraQuien) : listaEtiquetas, requiere_revision: revision, motivo_revision: revision ? motivo.trim() : null, interes_bruto: naturaleza === "rendimiento" && !soloNeto ? parsearMonto(bruto) : null, impuesto_retenido: naturaleza === "rendimiento" && !soloNeto ? parsearMonto(impuesto) : null };
+      if (naturaleza === "ingreso" && !cli && clienteNuevo.trim()) {
+        cli = (await crearCliente(clienteNuevo.trim())).id;
+      }
+      const importe =
+        naturaleza === "rendimiento" && !soloNeto
+          ? Math.round((parsearMonto(bruto) - parsearMonto(impuesto)) * 100) / 100
+          : parsearMonto(monto);
+      const listaEtiquetas = etiquetasTexto
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean);
+      const payload = {
+        categoria_id: idCategoria,
+        monto: importe,
+        descripcion: descripcion.trim() || null,
+        fecha,
+        naturaleza,
+        cuenta_id: cuentaId,
+        cuenta_destino_id: naturaleza === "traspaso" ? destino : null,
+        metodo_pago: cuenta.metodo_pago,
+        cliente_id: cli,
+        etiquetas: ["egreso", "egreso_pendiente"].includes(naturaleza)
+          ? etiquetasConDestino(listaEtiquetas, paraQuien)
+          : listaEtiquetas,
+        requiere_revision: revision,
+        motivo_revision: revision ? motivo.trim() : null,
+        interes_bruto: naturaleza === "rendimiento" && !soloNeto ? parsearMonto(bruto) : null,
+        impuesto_retenido: naturaleza === "rendimiento" && !soloNeto ? parsearMonto(impuesto) : null,
+      };
       const relacionado = naturaleza === "pago_deuda" ? prestamo || null : t?.movimiento_relacionado_id || null;
       const huella = JSON.stringify({ ...payload, movimiento_relacionado_id: relacionado });
       if (solicitud.current.payload !== huella) solicitud.current = { payload: huella, id: crypto.randomUUID() };
-      if (t) await actualizarTransaccion(t.id, { ...payload, movimiento_relacionado_id: relacionado }); else await crearTransaccion({ ...payload, movimiento_relacionado_id: relacionado, clave_solicitud: solicitud.current.id });
-      onGuardado?.(); onCerrar();
-    } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); }
-    finally { setGuardando(false); }
+      if (t) {
+        await actualizarTransaccion(t.id, { ...payload, movimiento_relacionado_id: relacionado });
+      } else {
+        await crearTransaccion({ ...payload, movimiento_relacionado_id: relacionado, clave_solicitud: solicitud.current.id });
+      }
+      onGuardado?.();
+      onCerrar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo guardar.");
+    } finally {
+      setGuardando(false);
+    }
   }
-  return <>
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14251D]/45 sm:p-4" onClick={e => { if (e.target === e.currentTarget && !guardando) onCerrar(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="nuevo-movimiento-titulo" className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6">
-        <div className="flex items-center justify-between gap-3"><h3 className="font-bold" id="nuevo-movimiento-titulo">{t ? "Editar movimiento" : "Nuevo movimiento"}</h3><button disabled={guardando} aria-label="Cerrar" onClick={onCerrar}><X size={20} /></button></div>
-        <form onSubmit={guardar} className="mt-4 space-y-3.5">
-          <label className="block text-xs font-medium">Qué ocurrió<select value={naturaleza} onChange={e => { setNaturaleza(e.target.value as NaturalezaMovimiento); if (e.target.value === "egreso_pendiente") setParaQuien("sin_clasificar"); setCategoriaId(""); manual.current = false; }} className={campo}>{NATURALEZAS.map(n => <option value={n} key={n}>{NOMBRES_NATURALEZA[n]}</option>)}</select></label>
-          <label className="block text-xs font-medium">Concepto<input value={descripcion} onChange={e => concepto(e.target.value)} maxLength={500} placeholder="Ej. gasolina, café, proyecto…" className={campo} /></label>
-          <div className="grid grid-cols-2 gap-3"><label className="text-xs font-medium">Cuenta<select required value={cuentaId} onChange={e => setCuentaId(e.target.value)} className={campo}><option value="">Selecciona</option>{cuentas.filter(c => !c.archivada || c.id === cuentaId).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label><label className="text-xs font-medium">Fecha<input required type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={campo} /></label></div>
-          {naturaleza === "traspaso" && <label className="block text-xs font-medium">Cuenta de destino<select required className={campo} value={destino} onChange={e => setDestino(e.target.value)}>{cuentas.filter(c => !c.archivada && c.id !== cuentaId).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select><span className="text-[#5E7165]">Conserva tu patrimonio y queda separado del consumo.</span></label>}
-          {naturaleza === "pago_deuda" && <label className="block text-xs font-medium">Qué deuda estás pagando<select value={prestamo} onChange={e => setPrestamo(e.target.value)} className={campo}><option value="">Deuda anterior sin préstamo registrado</option>{prestamos.map(p => <option key={p.id} value={p.id}>{p.descripcion} · pendiente ${p.pendiente.toFixed(2)}</option>)}{prestamo && !prestamos.some(p => p.id === prestamo) && <option value={prestamo}>Préstamo relacionado ya liquidado</option>}</select></label>}
-          {naturaleza === "rendimiento" && <label className="flex gap-2 items-center text-xs"><input type="checkbox" checked={soloNeto} onChange={e => setSoloNeto(e.target.checked)} /> Solo conozco el neto recibido</label>}
-          {naturaleza === "rendimiento" && !soloNeto ? <div className="grid grid-cols-2 gap-3"><label className="text-xs font-medium">Interés bruto<input required value={bruto} onChange={e => setBruto(e.target.value)} inputMode="decimal" className={campo} /></label><label className="text-xs font-medium">Retención<input required value={impuesto} onChange={e => setImpuesto(e.target.value)} inputMode="decimal" className={campo} /></label></div> : <label className="block text-xs font-medium">Importe MXN<input required value={monto} onChange={e => setMonto(e.target.value)} inputMode="decimal" placeholder="0.00" className={campo} /></label>}
-          <div><div className="flex justify-between items-center"><label htmlFor="movimiento-categoria-v2" className="text-xs font-medium">Categoría</label><button type="button" onClick={() => setCategoriasAbiertas(true)} className="text-xs font-semibold text-[#286F50] inline-flex gap-1 items-center"><Plus size={12} /> Crear</button></div><select id="movimiento-categoria-v2" value={categoriaId} required={["ingreso", "egreso"].includes(naturaleza)} onChange={e => seleccionarCategoria(e.target.value)} className={campo}><option value="">{["ingreso", "egreso"].includes(naturaleza) ? "Selecciona una categoría" : "Automática según el movimiento"}</option>{opciones.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></div>
-          {naturaleza === "ingreso" && <><label className="block text-xs font-medium">Cliente / proyecto<select value={clienteId} onChange={e => setClienteId(e.target.value)} className={campo}><option value="">Sin cliente / crear nuevo</option>{clientes.map(c => <option value={c.id} key={c.id}>{c.nombre}</option>)}</select></label>{!clienteId && <input aria-label="Nuevo cliente" placeholder="Nombre de cliente nuevo (opcional)" value={clienteNuevo} onChange={e => setClienteNuevo(e.target.value)} className={campo} />}</>}
-          {["egreso", "egreso_pendiente"].includes(naturaleza) && <fieldset><legend className="text-sm font-medium">¿Para quién fue?</legend><div className="recipient-options">{DESTINOS_GASTO.map(d => <label key={d} className={paraQuien === d ? "is-selected" : ""}><input type="radio" name="destino-gasto" value={d} checked={paraQuien === d} onChange={() => setParaQuien(d)} />{NOMBRES_DESTINO[d]}</label>)}</div><p className="mt-2 text-xs text-[#5E7165]">Así se separan los gastos de pareja y los tuyos en el resumen.</p></fieldset>}
-          <details><summary className="text-sm text-[#5E7165] cursor-pointer py-2">Etiquetas adicionales</summary><label className="block text-xs font-medium">Separadas por coma<input value={etiquetas.split(",").map(e => e.trim()).filter(e => !Object.values(ETIQUETAS_DESTINO).includes(e)).join(", ")} onChange={e => setEtiquetas(e.target.value)} placeholder="Ej. Escuela, Vacaciones…" className={campo} /></label></details>
-          <label className="flex gap-2 items-center text-xs"><input type="checkbox" checked={revision} onChange={e => setRevision(e.target.checked)} /> Dejar pendiente de revisión</label>
-          {revision && <input aria-label="Qué falta por aclarar" value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Qué falta por aclarar" className={campo} />}
-          {error && <p role="alert" className="rounded-xl bg-[#FCF0ED] p-3 text-sm text-[#AA524A]">{error}</p>}
-          <div className="flex gap-3"><button disabled={guardando} className="finance-action-primary flex-1" type="submit">{guardando ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} Guardar</button>{t && <button disabled={guardando} type="button" aria-label="Quitar movimiento" className="finance-action !text-[#AA524A]" onClick={async () => { if (!confirm("¿Quitar este movimiento? Se conserva una copia en el historial de cambios.")) return; setGuardando(true); try { await eliminarTransaccion(t.id); onGuardado?.(); onCerrar(); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo quitar."); } finally { setGuardando(false); } }}><Trash2 size={16} /></button>}</div>
-        </form>
+
+  async function ejecutarEliminacion() {
+    if (!t) return;
+    setGuardando(true);
+    try {
+      await eliminarTransaccion(t.id);
+      setConfirmarEliminar(false);
+      onGuardado?.();
+      onCerrar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo quitar.");
+      setConfirmarEliminar(false);
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  const textoBotonGuardar = t
+    ? "Guardar cambios"
+    : naturaleza === "egreso"
+      ? "Guardar gasto"
+      : naturaleza === "ingreso"
+        ? "Guardar ingreso"
+        : naturaleza === "traspaso"
+          ? "Guardar traspaso"
+          : "Guardar movimiento";
+
+  return (
+    <>
+      <div
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14251D]/45 backdrop-blur-sm sm:p-4"
+        onClick={e => {
+          if (e.target === e.currentTarget && !guardando) onCerrar();
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nuevo-movimiento-titulo"
+          className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 shadow-2xl border border-[#DCE4DB]"
+        >
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#DCE4DB]">
+            <h3 className="text-base font-bold text-[#1C3028]" id="nuevo-movimiento-titulo">
+              {t ? "Editar movimiento" : "Registrar movimiento"}
+            </h3>
+            <button type="button" disabled={guardando} aria-label="Cerrar" onClick={onCerrar}>
+              <X size={20} />
+            </button>
+          </div>
+
+          <form onSubmit={guardar} className="mt-4 space-y-4">
+            {/* 1. Selector rápido de 3 modos + otros tipos */}
+            <div>
+              <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#F4F7F2] p-1 border border-[#DCE4DB]">
+                {MODOS_PRINCIPALES.map(m => {
+                  const activo = naturaleza === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      aria-pressed={activo}
+                      onClick={() => cambiarNaturaleza(m.id)}
+                      className={`py-2.5 rounded-xl text-xs font-bold transition-all ${
+                        activo
+                          ? m.id === "egreso"
+                            ? "bg-[#FCF0ED] text-[#AA524A] border border-rose-500/30 shadow-sm"
+                            : m.id === "ingreso"
+                              ? "bg-[#EDF5EF] text-[#286F50] border border-emerald-500/30 shadow-sm"
+                              : "bg-white text-[#1C3028] border border-[#DCE4DB] shadow-sm"
+                          : "text-[#5E7165] hover:text-[#1C3028]"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-2 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setMostrarOtrosTipos(v => !v)}
+                  aria-expanded={mostrarOtrosTipos}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#5E7165] hover:text-[#286F50]"
+                >
+                  <span>Otros tipos</span>
+                  <ChevronDown size={14} className={`transition-transform ${mostrarOtrosTipos ? "rotate-180" : ""}`} />
+                </button>
+                {!["egreso", "ingreso", "traspaso"].includes(naturaleza) && (
+                  <span className="text-[11px] font-semibold text-[#286F50] bg-[#EDF5EF] px-2 py-0.5 rounded-lg">
+                    {NOMBRES_NATURALEZA[naturaleza]}
+                  </span>
+                )}
+              </div>
+
+              {mostrarOtrosTipos && (
+                <label className="block mt-2 text-xs font-medium text-[#5E7165]">
+                  Tipo contable específico
+                  <select
+                    value={naturaleza}
+                    onChange={e => cambiarNaturaleza(e.target.value as NaturalezaMovimiento)}
+                    className={campo}
+                  >
+                    <optgroup label="Principales">
+                      {MODOS_PRINCIPALES.map(m => (
+                        <option key={m.id} value={m.id}>{m.label}</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Otros movimientos">
+                      {MODOS_AVANZADOS.map(n => (
+                        <option key={n} value={n}>{NOMBRES_NATURALEZA[n]}</option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </label>
+              )}
+            </div>
+
+            {/* 2. Monto protagonista */}
+            {naturaleza === "rendimiento" ? (
+              <div className="space-y-2.5">
+                <label className="flex gap-2 items-center text-xs text-[#5E7165]">
+                  <input type="checkbox" checked={soloNeto} onChange={e => setSoloNeto(e.target.checked)} />
+                  Solo conozco el neto recibido
+                </label>
+                {!soloNeto ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs font-medium">
+                      Interés bruto
+                      <input required value={bruto} onChange={e => setBruto(e.target.value)} inputMode="decimal" placeholder="0.00" className={campo} />
+                    </label>
+                    <label className="text-xs font-medium">
+                      Retención
+                      <input required value={impuesto} onChange={e => setImpuesto(e.target.value)} inputMode="decimal" placeholder="0.00" className={campo} />
+                    </label>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] px-4 py-3 focus-within:border-[#286F50]">
+                    <span className="block text-[11px] font-medium text-[#5E7165]">Monto neto MXN</span>
+                    <div className="mt-1 flex items-center">
+                      <span className="text-2xl font-bold text-[#5E7165] mr-2">$</span>
+                      <input
+                        required
+                        value={monto}
+                        onChange={e => setMonto(e.target.value)}
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        className="w-full bg-transparent text-3xl font-bold text-[#1C3028] placeholder:text-[#9CA99F] focus:outline-none tabular-nums"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <label className="block rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] px-4 py-3 focus-within:border-[#286F50]">
+                <span className="block text-[11px] font-medium text-[#5E7165]">Monto MXN</span>
+                <div className="mt-1 flex items-center">
+                  <span className="text-2xl font-bold text-[#5E7165] mr-2">$</span>
+                  <input
+                    required
+                    autoFocus={!t}
+                    value={monto}
+                    onChange={e => setMonto(e.target.value)}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="0.00"
+                    className="w-full bg-transparent text-3xl font-bold text-[#1C3028] placeholder:text-[#9CA99F] focus:outline-none tabular-nums"
+                  />
+                </div>
+              </label>
+            )}
+
+            {/* 3. Concepto + categoría inteligente */}
+            <label className="block text-xs font-medium text-[#5E7165]">
+              ¿En qué fue?
+              <input
+                value={descripcion}
+                onChange={e => concepto(e.target.value)}
+                maxLength={500}
+                placeholder={
+                  naturaleza === "ingreso"
+                    ? "Ej. Diseño web, nómina, cliente…"
+                    : naturaleza === "traspaso"
+                      ? "Ej. Ahorro semanal, retiro cajero…"
+                      : "Ej. Gasolina, café, despensa…"
+                }
+                className={campo}
+              />
+            </label>
+
+            {naturaleza !== "traspaso" && (
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <label htmlFor="movimiento-categoria-v2" className="text-xs font-medium text-[#5E7165] flex items-center gap-1.5">
+                    Categoría
+                    {sugeridaAuto && categoriaId && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[#EDF5EF] px-1.5 py-0.5 text-[10px] font-semibold text-[#286F50]">
+                        <Sparkles size={10} /> Sugerida
+                      </span>
+                    )}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setCategoriasAbiertas(true)}
+                    className="text-xs font-semibold text-[#286F50] inline-flex gap-1 items-center hover:underline"
+                  >
+                    <Plus size={12} /> Nueva
+                  </button>
+                </div>
+
+                {categoriasRapidas.length > 0 && ["egreso", "ingreso"].includes(naturaleza) && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {categoriasRapidas.map(c => {
+                      const seleccionada = categoriaId === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => seleccionarCategoria(c.id)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                            seleccionada
+                              ? "bg-[#286F50] text-white border-[#286F50]"
+                              : "bg-[#F7F9F5] text-[#475C50] border-[#DCE4DB] hover:border-[#286F50]"
+                          }`}
+                        >
+                          {c.nombre}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <select
+                  id="movimiento-categoria-v2"
+                  value={categoriaId}
+                  required={["ingreso", "egreso"].includes(naturaleza)}
+                  onChange={e => seleccionarCategoria(e.target.value)}
+                  className={campo}
+                >
+                  <option value="">
+                    {["ingreso", "egreso"].includes(naturaleza)
+                      ? "Selecciona una categoría"
+                      : "Automática según el movimiento"}
+                  </option>
+                  {opciones.map(c => (
+                    <option key={c.id} value={c.id}>{c.nombre}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* 4. Cuenta(s) y Fecha */}
+            {naturaleza === "traspaso" ? (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                  <label className="text-xs font-medium text-[#5E7165]">
+                    Desde
+                    <select required value={cuentaId} onChange={e => setCuentaId(e.target.value)} className={campo}>
+                      <option value="">Origen</option>
+                      {cuentas.filter(c => !c.archivada || c.id === cuentaId).map(c => (
+                        <option key={c.id} value={c.id}>{c.nombre}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={intercambiarCuentas}
+                    aria-label="Intercambiar cuentas"
+                    title="Intercambiar cuentas"
+                    className="mb-0.5 flex h-10 w-10 items-center justify-center rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] text-[#5E7165] hover:text-[#286F50]"
+                  >
+                    <ArrowRightLeft size={15} />
+                  </button>
+                  <label className="text-xs font-medium text-[#5E7165]">
+                    Hacia
+                    <select required value={destino} onChange={e => setDestino(e.target.value)} className={campo}>
+                      <option value="">Destino</option>
+                      {cuentasActivas.filter(c => c.id !== cuentaId).map(c => (
+                        <option key={c.id} value={c.id}>{c.nombre}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <p className="text-[11px] text-[#5E7165]">Mover dinero entre tus cuentas no cambia tu patrimonio ni cuenta como gasto.</p>
+                <label className="block text-xs font-medium text-[#5E7165]">
+                  Fecha
+                  <input required type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={campo} />
+                </label>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <span className="block text-xs font-medium text-[#5E7165] mb-1.5">Cuenta</span>
+                  {cuentasActivas.length <= 4 && !t?.cuenta_id ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {cuentasActivas.map(c => {
+                        const activa = cuentaId === c.id;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setCuentaId(c.id)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                              activa
+                                ? "bg-[#E7F1E8] text-[#245C42] border-[#286F50]"
+                                : "bg-[#F7F9F5] text-[#5E7165] border-[#DCE4DB] hover:border-[#286F50]"
+                            }`}
+                          >
+                            {c.nombre}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <select required value={cuentaId} onChange={e => setCuentaId(e.target.value)} className={campo}>
+                      <option value="">Selecciona</option>
+                      {cuentas.filter(c => !c.archivada || c.id === cuentaId).map(c => (
+                        <option key={c.id} value={c.id}>{c.nombre}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <label className="block text-xs font-medium text-[#5E7165]">
+                  Fecha
+                  <input required type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={campo} />
+                </label>
+              </div>
+            )}
+
+            {naturaleza === "pago_deuda" && (
+              <label className="block text-xs font-medium text-[#5E7165]">
+                Qué deuda estás pagando
+                <select value={prestamo} onChange={e => setPrestamo(e.target.value)} className={campo}>
+                  <option value="">Deuda anterior sin préstamo registrado</option>
+                  {prestamos.map(p => (
+                    <option key={p.id} value={p.id}>{p.descripcion} · pendiente ${p.pendiente.toFixed(2)}</option>
+                  ))}
+                  {prestamo && !prestamos.some(p => p.id === prestamo) && (
+                    <option value={prestamo}>Préstamo relacionado ya liquidado</option>
+                  )}
+                </select>
+              </label>
+            )}
+
+            {naturaleza === "ingreso" && (
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-[#5E7165]">
+                  Cliente / proyecto (opcional)
+                  <select value={clienteId} onChange={e => setClienteId(e.target.value)} className={campo}>
+                    <option value="">Sin cliente / crear nuevo</option>
+                    {clientes.map(c => <option value={c.id} key={c.id}>{c.nombre}</option>)}
+                  </select>
+                </label>
+                {!clienteId && (
+                  <input
+                    aria-label="Nuevo cliente"
+                    placeholder="Nombre de cliente nuevo (opcional)"
+                    value={clienteNuevo}
+                    onChange={e => setClienteNuevo(e.target.value)}
+                    className={campo}
+                  />
+                )}
+              </div>
+            )}
+
+            {["egreso", "egreso_pendiente"].includes(naturaleza) && (
+              <fieldset>
+                <legend className="text-xs font-medium text-[#5E7165]">¿Para quién fue?</legend>
+                <div className="recipient-options">
+                  {DESTINOS_GASTO.map(d => (
+                    <label key={d} className={paraQuien === d ? "is-selected" : ""}>
+                      <input
+                        type="radio"
+                        name="destino-gasto"
+                        value={d}
+                        checked={paraQuien === d}
+                        onChange={() => setParaQuien(d)}
+                      />
+                      {NOMBRES_DESTINO[d]}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+
+            {/* 5. Opciones secundarias colapsables */}
+            <details className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] px-3.5 py-2.5">
+              <summary className="text-xs font-medium text-[#5E7165] cursor-pointer py-1">
+                Más opciones (etiquetas y revisión)
+              </summary>
+              <div className="mt-3 space-y-3 pb-1">
+                <label className="block text-xs font-medium text-[#5E7165]">
+                  Etiquetas (separadas por coma)
+                  <input
+                    value={etiquetasTexto}
+                    onChange={e => setEtiquetasTexto(e.target.value)}
+                    placeholder="Ej. Escuela, Vacaciones…"
+                    className={campo}
+                  />
+                </label>
+                <label className="flex gap-2 items-center text-xs text-[#475C50]">
+                  <input type="checkbox" checked={revision} onChange={e => setRevision(e.target.checked)} />
+                  Dejar pendiente de revisión
+                </label>
+                {revision && (
+                  <input
+                    aria-label="Qué falta por aclarar"
+                    value={motivo}
+                    onChange={e => setMotivo(e.target.value)}
+                    placeholder="Qué falta por aclarar"
+                    className={campo}
+                  />
+                )}
+              </div>
+            </details>
+
+            {error && (
+              <p role="alert" className="rounded-xl bg-[#FCF0ED] p-3 text-xs text-[#AA524A]">
+                {error}
+              </p>
+            )}
+
+            <div className="flex gap-3 pt-1">
+              <button disabled={guardando} className="finance-action-primary flex-1" type="submit">
+                {guardando ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />}
+                {textoBotonGuardar}
+              </button>
+              {t && (
+                <button
+                  disabled={guardando}
+                  type="button"
+                  aria-label="Quitar movimiento"
+                  className="finance-action !text-[#AA524A]"
+                  onClick={() => setConfirmarEliminar(true)}
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
-    <CategoryManagerModal abierto={categoriasAbiertas} categorias={todas} onCerrar={() => setCategoriasAbiertas(false)} onCategoriaCreada={c => { setExtras(prev => [...prev, c]); setCategoriaId(c.id); manual.current = true; setCategoriasAbiertas(false); }} onCambio={onGuardado} />
-  </>;
+
+      <CategoryManagerModal
+        abierto={categoriasAbiertas}
+        categorias={todas}
+        onCerrar={() => setCategoriasAbiertas(false)}
+        onCategoriaCreada={c => {
+          setExtras(prev => [...prev, c]);
+          setCategoriaId(c.id);
+          setSugeridaAuto(false);
+          manual.current = true;
+          setCategoriasAbiertas(false);
+        }}
+        onCambio={onGuardado}
+      />
+
+      <ConfirmDialog
+        abierto={confirmarEliminar}
+        titulo="Quitar movimiento"
+        descripcion="¿Quitar este movimiento? Se conserva una copia en el historial de cambios por si necesitas restaurarlo."
+        confirmarTexto="Sí, quitar"
+        variante="danger"
+        cargando={guardando}
+        onCancelar={() => setConfirmarEliminar(false)}
+        onConfirmar={ejecutarEliminacion}
+      />
+    </>
+  );
 }

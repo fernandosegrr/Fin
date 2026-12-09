@@ -30,16 +30,59 @@ const presupuestos = [{ categoria, presupuesto: { id: "demo", user_id: "demo", c
 export function DesignPreview() {
   const [tab, setTab] = useState<TabId>("inicio");
   const section = sections.find(s => s.id === tab)!;
-  return <main className="dashboard-shell">
-    <DashboardNavigation active={tab} onChange={setTab} />
-    <header className="dashboard-header flex items-center justify-between gap-3 border-b border-[#DCE4DB] py-4"><BrandLogo variant="compact" className="lg:hidden" /><span className="hidden text-sm font-bold text-[#263D33] lg:block">Mi espacio financiero</span><a className="text-xs font-semibold text-[#286F50] underline" href="/login">Ir al inicio de sesión</a></header>
-    <div className="page-heading"><div><p className="eyebrow">TU DINERO, CON CLARIDAD</p><h2>{section.label}</h2><p className="text-sm text-[#5E7165] mt-2">{section.description}</p></div><span className="rounded-xl border border-[#DCE4DB] px-5 py-3 text-sm">Septiembre 2026</span></div>
-    <p role="note" className="mb-5 rounded-xl border border-[#DFD4BE] bg-[#FAF5E9] p-3 text-xs text-[#795725]">Vista de diseño con datos ficticios. Los controles que guardan datos están desactivados.</p>
-    {tab === "inicio" && <><MonthInsights actual={actual} /><div inert className="overview-grid mb-5"><BalanceResumen actual={actual} /><SavingsGoalCard meta={{ id: "demo", nombre: "Mi próximo viaje", monto_objetivo: 40000, fecha_limite: "2026-12-01" }} saldoActual={24550} onCambio={() => {}} /></div><div inert><TransactionsSection initialTransacciones={actual.transacciones} totalTransacciones={1} categorias={[categoria]} /></div></>}
-    {tab === "estadisticas" && <FinancialCharts egresosPorCategoria={actual.egresosPorCategoria} ingresosTotales={actual.ingresos} egresosTotales={actual.egresos} />}
-    {tab === "presupuestos" && <div inert><PresupuestosProgreso items={presupuestos} mesISO="2026-09-01" onPresupuestosGuardados={() => {}} /></div>}
-    {tab === "suscripciones" && <div inert><RecurringExpenses categorias={[categoria]} initialGastosRecurrentes={[]} recurrentesCobrados={[]} anio={2026} mes={9} onRegistrarTransaccion={async () => {}} onListaCambiada={() => {}} /></div>}
-    {tab === "asesor" && <div className="metric-card"><h3 className="text-xl">Tu espacio para preguntar</h3><p className="text-[#5E7165] mt-3">El asesor está disponible al iniciar sesión. Esta vista de ejemplo no envía consultas.</p></div>}
-    <BottomNavigationBar tabActiva={tab} onCambiarTab={setTab} />
-  </main>;
+  return (
+    <main className="dashboard-shell">
+      <DashboardNavigation active={tab} onChange={setTab} />
+      <header className="dashboard-header flex items-center justify-between gap-3 border-b border-[#DCE4DB] py-4">
+        <BrandLogo variant="compact" className="lg:hidden" />
+        <span className="hidden text-sm font-bold text-[#263D33] lg:block">Mi espacio financiero</span>
+        <a className="text-xs font-semibold text-[#286F50] underline" href="/login">Ir al inicio de sesión</a>
+      </header>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">TU DINERO, CON CLARIDAD</p>
+          <h2>{section.label}</h2>
+          <p className="text-sm text-[#5E7165] mt-2">{section.description}</p>
+        </div>
+        <span className="rounded-xl border border-[#DCE4DB] px-5 py-3 text-sm">Septiembre 2026</span>
+      </div>
+      <p role="note" className="mb-5 rounded-xl border border-[#DFD4BE] bg-[#FAF5E9] p-3 text-xs text-[#795725]">
+        Vista de diseño con datos ficticios. Los controles que guardan datos están desactivados.
+      </p>
+      {tab === "inicio" && (
+        <>
+          <MonthInsights actual={actual} />
+          <div inert className="overview-grid mb-5">
+            <BalanceResumen actual={actual} />
+          </div>
+          <div inert>
+            <TransactionsSection initialTransacciones={actual.transacciones} totalTransacciones={1} categorias={[categoria]} />
+          </div>
+        </>
+      )}
+      {tab === "cuentas" && (
+        <div inert>
+          <SavingsGoalCard
+            meta={{ id: "demo", nombre: "Mi próximo viaje", monto_objetivo: 40000, fecha_limite: "2026-12-01" }}
+            saldoActual={24550}
+            onCambio={() => {}}
+          />
+        </div>
+      )}
+      {tab === "plan" && (
+        <div inert className="space-y-5">
+          <FinancialCharts egresosPorCategoria={actual.egresosPorCategoria} ingresosTotales={actual.ingresos} egresosTotales={actual.egresos} />
+          <PresupuestosProgreso items={presupuestos} mesISO="2026-09-01" onPresupuestosGuardados={() => {}} />
+          <RecurringExpenses categorias={[categoria]} initialGastosRecurrentes={[]} recurrentesCobrados={[]} anio={2026} mes={9} onRegistrarTransaccion={async () => {}} onListaCambiada={() => {}} />
+        </div>
+      )}
+      {tab === "asesor" && (
+        <div className="metric-card">
+          <h3 className="text-xl">Tu espacio para preguntar</h3>
+          <p className="text-[#5E7165] mt-3">El asesor está disponible al iniciar sesión. Esta vista de ejemplo no envía consultas.</p>
+        </div>
+      )}
+      <BottomNavigationBar tabActiva={tab} onCambiarTab={setTab} />
+    </main>
+  );
 }

@@ -58,7 +58,7 @@ export function AnalyticsSummary({
             <Calendar className="h-3.5 w-3.5 text-[#317D7D] shrink-0" />
             <span className="truncate">Promedio Diario</span>
           </div>
-          <p className="mt-1.5 text-base sm:text-lg font-bold text-[#1C3028] tabular-nums">
+          <p className="mt-1.5 text-base sm:text-lg font-bold text-[#1C3028] tabular-nums money-value">
             {formatearMonto(promedioDiario)}
           </p>
           <p className="mt-0.5 text-xs text-[#5E7165] truncate">por día del mes</p>
@@ -73,7 +73,7 @@ export function AnalyticsSummary({
           <p className="mt-1.5 text-xs sm:text-sm font-bold text-[#1C3028] truncate" title={topCategoria.nombre}>
             {topCategoria.nombre}
           </p>
-          <p className="mt-0.5 text-xs text-[#62688B] font-bold tabular-nums">
+          <p className="mt-0.5 text-xs text-[#62688B] font-bold tabular-nums money-value">
             {formatearMonto(topCategoria.monto)}
           </p>
           {topCategoria.categoria_id && onVerCategoria && <button className="text-[11px] underline text-[#286F50] mt-1" onClick={() => onVerCategoria(topCategoria.categoria_id)}>Ver movimientos</button>}
@@ -107,10 +107,10 @@ export function AnalyticsSummary({
 
           <div className="mt-2 flex items-center justify-between text-xs text-[#5E7165]">
             <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-indigo-500 shrink-0" /> Fijo: {formatearMonto(egresosFijos)}
+              <span className="h-2 w-2 rounded-full bg-indigo-500 shrink-0" /> Fijo: <span className="money-value">{formatearMonto(egresosFijos)}</span>
             </span>
             <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" /> Var: {formatearMonto(egresosVariables)}
+              <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" /> Var: <span className="money-value">{formatearMonto(egresosVariables)}</span>
             </span>
           </div>
         </SpotlightCard>
@@ -126,7 +126,7 @@ export function AnalyticsSummary({
             {ingresosPorCliente.map((c) => (
               <div key={c.cliente_id ?? "sin"} className="flex items-center justify-between text-xs">
                 <button type="button" onClick={() => onVerCliente?.(c.nombre)} className="truncate text-[#475C50] text-left hover:underline">{c.nombre}</button>
-                <span className="font-semibold tabular-nums text-[#286F50] shrink-0 pl-2">{formatearMonto(c.monto)}</span>
+                <span className="font-semibold tabular-nums text-[#286F50] shrink-0 pl-2 money-value">{formatearMonto(c.monto)}</span>
               </div>
             ))}
           </div>

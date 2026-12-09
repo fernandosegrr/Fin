@@ -51,6 +51,7 @@ export interface MetaAhorro {
   nombre: string;
   monto_objetivo: number;
   fecha_limite: string | null; // 'YYYY-MM-DD'
+  cuenta_id?: string | null;
 }
 
 /** Traspaso de dinero entre métodos de pago. No es ingreso ni egreso: no afecta el patrimonio total. */

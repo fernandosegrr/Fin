@@ -1,19 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BrandLogo } from "./brand-logo";
 import { DashboardNavigation, sections } from "./dashboard-navigation";
 import { MonthSelector } from "@/components/month-selector";
 import { ToastNotification } from "@/components/toast-notification";
 import { BottomNavigationBar, type TabId } from "@/components/bottom-navigation-bar";
 import { crearTransaccion } from "@/app/dashboard/actions";
+import { formatearMonto } from "@/lib/format";
 import type { MetodoPago } from "@/lib/types";
 import { useDashboardData, type DashboardInitialData } from "./dashboard/use-dashboard-data";
 import { useDashboardRealtime } from "./dashboard/use-dashboard-realtime";
 import { HistorialModal } from "@/components/historial-modal";
-import { DashboardContent } from "./dashboard/dashboard-content";
+import { CategoryManagerModal } from "@/components/category-manager-modal";
+import { DashboardContent, type PlanSubTab } from "./dashboard/dashboard-content";
 import { HeaderTools } from "./dashboard/header-tools";
-import { AccountTransactionForm } from "./finance/transaction-form";
+import { AccountTransactionForm, type ValoresInicialesMovimiento } from "./finance/transaction-form";
 import type { FiltrosLibro } from "@/lib/dashboard/ledger";
 
 export function DashboardContainer({
@@ -23,13 +25,19 @@ export function DashboardContainer({
   categorias: initialCategorias,
   initialClientes,
   initialMeta,
+  initialRendimientosAcreditados,
 }: DashboardInitialData) {
   const [tabActiva, setTabActiva] = useState<TabId>("inicio");
+  const [planSubTab, setPlanSubTab] = useState<PlanSubTab>("analisis");
   useEffect(() => { window.scrollTo({ top: 0, behavior: "instant" }); }, [tabActiva]);
   const [asesorVisitado, setAsesorVisitado] = useState(false);
   const [historialAbierto, setHistorialAbierto] = useState(false);
+  const [categoriasAbiertas, setCategoriasAbiertas] = useState(false);
   const [capturaAbierta, setCapturaAbierta] = useState(false);
+  const [valoresCaptura, setValoresCaptura] = useState<ValoresInicialesMovimiento | undefined>(undefined);
   const [filtrosHistorial, setFiltrosHistorial] = useState<FiltrosLibro>({});
+  const toastSyncMostradoRef = useRef(false);
+
   const data = useDashboardData({
     initialBalance,
     initialPresupuestos,
@@ -37,15 +45,28 @@ export function DashboardContainer({
     categorias: initialCategorias,
     initialClientes,
     initialMeta,
+    initialRendimientosAcreditados,
   });
   const { balance, anio, mes, isPending, toast, cerrarToast, mostrarToast, recargarDatos, cambiarMes } = data;
   const estadoConexion = useDashboardRealtime(recargarDatos);
+
+  useEffect(() => {
+    if (toastSyncMostradoRef.current) return;
+    if (initialRendimientosAcreditados && initialRendimientosAcreditados.cantidad > 0) {
+      toastSyncMostradoRef.current = true;
+      mostrarToast({
+        texto: `Rendimientos automáticos acreditados: +${formatearMonto(initialRendimientosAcreditados.montoNeto)}`,
+        tipo: "success",
+      });
+    }
+  }, [initialRendimientosAcreditados, mostrarToast]);
 
   async function registrarGastoRecurrente(datos: {
     categoria_id: string;
     monto: number;
     descripcion: string;
     metodo_pago: MetodoPago;
+    cuenta_id?: string;
     gasto_recurrente_id: string;
     fecha: string;
   }) {
@@ -55,11 +76,12 @@ export function DashboardContainer({
         monto: datos.monto,
         descripcion: datos.descripcion,
         metodo_pago: datos.metodo_pago,
+        cuenta_id: datos.cuenta_id,
         gasto_recurrente_id: datos.gasto_recurrente_id,
         fecha: datos.fecha,
       });
       recargarDatos({
-        texto: `¡Cobro de ${datos.descripcion} registrado con éxito! ⚡`,
+        texto: `¡Cobro de ${datos.descripcion} registrado con éxito!`,
         tipo: "success",
       });
     } catch (err) {
@@ -72,17 +94,33 @@ export function DashboardContainer({
   }
 
   const section = sections.find((item) => item.id === tabActiva)!;
-  function verHistorial(filtros: FiltrosLibro = {}) { setFiltrosHistorial(filtros); setHistorialAbierto(true); }
+
+  function verHistorial(filtros: FiltrosLibro = {}) {
+    setFiltrosHistorial(filtros);
+    setHistorialAbierto(true);
+  }
+
   function cambiarTab(tab: TabId) {
     if (tab === "asesor") setAsesorVisitado(true);
     setTabActiva(tab);
   }
 
+  function abrirFormularioNuevo(valores?: ValoresInicialesMovimiento) {
+    setValoresCaptura(valores);
+    setCapturaAbierta(true);
+  }
+
+  const puedeCapturar = Boolean(balance.actual.finanzas);
+
   return (
-    <main className={`dashboard-shell${tabActiva === "asesor" ? " dashboard-shell--advisor" : ""}`}>
+    <main className={`dashboard-shell${tabActiva === "asesor" ? " dashboard-shell--advisor" : tabActiva === "inicio" ? " dashboard-shell--home" : ""}`}>
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
-      <DashboardNavigation active={tabActiva} onChange={cambiarTab} />
-      {/* Toast Banner Flotante con animación */}
+      <DashboardNavigation
+        active={tabActiva}
+        onChange={cambiarTab}
+        onNuevo={puedeCapturar ? () => abrirFormularioNuevo() : undefined}
+      />
+
       <ToastNotification toast={toast} onCerrar={cerrarToast} />
 
       <header className="dashboard-header">
@@ -94,12 +132,27 @@ export function DashboardContainer({
             {estadoConexion === "vivo" ? "Sincronizado" : estadoConexion === "conectando" ? "Conectando…" : "Reconectando…"}
           </p>
         </div>
-        <HeaderTools anio={balance.actual.anio} mes={balance.actual.mes} nombreMes={balance.actual.nombreMes} cuentas={balance.actual.finanzas?.cuentas} pendientes={balance.actual.finanzas?.pendientes ?? 0} onBuscar={() => verHistorial()} onRevisar={() => verHistorial({ soloRevision: true })} onNuevo={tabActiva !== "asesor" && balance.actual.finanzas ? () => setCapturaAbierta(true) : undefined} />
+        <HeaderTools
+          anio={balance.actual.anio}
+          mes={balance.actual.mes}
+          nombreMes={balance.actual.nombreMes}
+          cuentas={balance.actual.finanzas?.cuentas}
+          pendientes={balance.actual.finanzas?.pendientes ?? 0}
+          onBuscar={() => verHistorial()}
+          onRevisar={() => verHistorial({ soloRevision: true })}
+          onCategorias={() => setCategoriasAbiertas(true)}
+          onMensaje={mostrarToast}
+        />
       </header>
 
       <div className="page-heading">
-        <div><h1>{section.label}</h1><p>{section.description}</p></div>
-        <div className="month-control"><MonthSelector anio={anio} mes={mes} onCambiarMes={cambiarMes} /></div>
+        <div>
+          <h1>{section.label}</h1>
+          <p>{section.description}</p>
+        </div>
+        <div className="month-control">
+          <MonthSelector anio={anio} mes={mes} onCambiarMes={cambiarMes} compact={tabActiva === "inicio"} />
+        </div>
       </div>
 
       {isPending && (
@@ -112,20 +165,51 @@ export function DashboardContainer({
 
       <DashboardContent
         tabActiva={tabActiva}
+        planSubTab={planSubTab}
+        onCambiarPlanSubTab={setPlanSubTab}
         asesorVisitado={asesorVisitado}
         data={data}
         registrarGastoRecurrente={registrarGastoRecurrente}
         onCambiarTab={cambiarTab}
         onVerDetalle={verHistorial}
+        onAbrirFormularioCon={valores => abrirFormularioNuevo(valores)}
       />
 
-      {/* Navegación por Pestañas Inferior (Bottom Nav Bar) */}
-      <HistorialModal abierto={historialAbierto} onCerrar={() => setHistorialAbierto(false)} inicial={filtrosHistorial} cuentas={balance.actual.finanzas?.cuentas} categorias={data.categorias} clientes={data.clientes} onCambio={recargarDatos} />
-      {capturaAbierta && balance.actual.finanzas && <AccountTransactionForm categorias={data.categorias} clientes={data.clientes} cuentas={balance.actual.finanzas.cuentas} onCerrar={() => setCapturaAbierta(false)} onGuardado={recargarDatos} />}
+      <HistorialModal
+        abierto={historialAbierto}
+        onCerrar={() => setHistorialAbierto(false)}
+        inicial={filtrosHistorial}
+        cuentas={balance.actual.finanzas?.cuentas}
+        categorias={data.categorias}
+        clientes={data.clientes}
+        onCambio={recargarDatos}
+      />
+
+      <CategoryManagerModal
+        abierto={categoriasAbiertas}
+        onCerrar={() => setCategoriasAbiertas(false)}
+        categorias={data.categorias}
+        onCambio={recargarDatos}
+      />
+
+      {capturaAbierta && balance.actual.finanzas && (
+        <AccountTransactionForm
+          categorias={data.categorias}
+          clientes={data.clientes}
+          cuentas={balance.actual.finanzas.cuentas}
+          valoresIniciales={valoresCaptura}
+          onCerrar={() => {
+            setCapturaAbierta(false);
+            setValoresCaptura(undefined);
+          }}
+          onGuardado={recargarDatos}
+        />
+      )}
 
       <BottomNavigationBar
         tabActiva={tabActiva}
         onCambiarTab={cambiarTab}
+        onNuevo={puedeCapturar ? () => abrirFormularioNuevo() : undefined}
       />
     </main>
   );

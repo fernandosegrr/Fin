@@ -23,6 +23,7 @@ export interface DashboardInitialData {
   categorias: Categoria[];
   initialClientes: Cliente[];
   initialMeta: MetaAhorro | null;
+  initialRendimientosAcreditados?: { cantidad: number; montoNeto: number };
 }
 
 export type DashboardToast = { texto: string; tipo?: "success" | "error" | "info" };

@@ -35,6 +35,7 @@ export default async function DashboardPage() {
       categorias={datos.categorias}
       initialClientes={datos.clientes}
       initialMeta={datos.meta}
+      initialRendimientosAcreditados={datos.rendimientosAcreditados}
     />
   );
 }

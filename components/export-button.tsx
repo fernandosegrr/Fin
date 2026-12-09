@@ -13,9 +13,10 @@ interface Props {
   mes: number;
   nombreMes: string;
   cuentas?: CuentaFinanciera[];
+  onMensaje?: (mensaje: { texto: string; tipo?: "success" | "error" | "info" }) => void;
 }
 
-export function ExportButton({ anio, mes, nombreMes, cuentas = [] }: Props) {
+export function ExportButton({ anio, mes, nombreMes, cuentas = [], onMensaje }: Props) {
   const [exportando, setExportando] = useState(false);
 
   async function exportarExcel() {
@@ -29,7 +30,7 @@ export function ExportButton({ anio, mes, nombreMes, cuentas = [] }: Props) {
       ]);
 
       if (transacciones.length === 0 && transferencias.length === 0) {
-        alert("No hay movimientos ni traspasos en este mes para exportar.");
+        onMensaje?.({ texto: "No hay movimientos ni traspasos en este mes para exportar.", tipo: "info" });
         return;
       }
 
@@ -93,7 +94,7 @@ export function ExportButton({ anio, mes, nombreMes, cuentas = [] }: Props) {
       // descarga (más notorio en Safari/iOS).
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "No se pudo exportar el archivo.");
+      onMensaje?.({ texto: err instanceof Error ? err.message : "No se pudo exportar el archivo.", tipo: "error" });
     } finally {
       setExportando(false);
     }

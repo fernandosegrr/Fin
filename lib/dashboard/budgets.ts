@@ -18,19 +18,21 @@ export async function obtenerPresupuestosConGasto(
   return cargarPresupuestos(anioTarget, mesTarget);
 }
 
-/** Reutiliza las categorías ya leídas durante la carga inicial del dashboard. */
+/** Reutiliza las categorías (y opcionalmente transacciones del mes) ya leídas en el dashboard. */
 export async function obtenerPresupuestosConCategorias(
   anioTarget: number | undefined,
   mesTarget: number | undefined,
   categorias: Categoria[],
+  transaccionesMes?: Pick<Transaccion, "categoria_id" | "monto" | "naturaleza" | "eliminado_en">[],
 ): Promise<PresupuestoConGasto[]> {
-  return cargarPresupuestos(anioTarget, mesTarget, categorias);
+  return cargarPresupuestos(anioTarget, mesTarget, categorias, transaccionesMes);
 }
 
 async function cargarPresupuestos(
   anioTarget?: number,
   mesTarget?: number,
   categoriasDisponibles?: Categoria[],
+  transaccionesMes?: Pick<Transaccion, "categoria_id" | "monto" | "naturaleza" | "eliminado_en">[],
 ): Promise<PresupuestoConGasto[]> {
   const supabase = await createClient();
   const hoy = hoyEnMexico();
@@ -47,21 +49,29 @@ async function cargarPresupuestos(
         return ((data ?? []) as Categoria[]).filter(c => !c.naturaleza || c.naturaleza === "egreso");
       })();
 
+  const transaccionesPromise: Promise<Pick<Transaccion, "categoria_id" | "monto" | "naturaleza">[]> = transaccionesMes
+    ? Promise.resolve(
+        transaccionesMes.filter(
+          (t) => !t.eliminado_en && (t.naturaleza === "egreso" || t.naturaleza === "reembolso"),
+        ),
+      )
+    : traerTodasLasFilas<Pick<Transaccion, "categoria_id" | "monto" | "naturaleza">>(
+        (desde, hasta) =>
+          supabase
+            .from("transacciones")
+            .select("categoria_id, monto, naturaleza")
+            .is("eliminado_en", null)
+            .in("naturaleza", ["egreso", "reembolso"])
+            .gte("fecha", rango.inicio)
+            .lt("fecha", rango.finExclusivo)
+            .range(desde, hasta),
+        "No se pudieron cargar los gastos del presupuesto",
+      );
+
   const [categoriasEgreso, resPresupuestos, transacciones] = await Promise.all([
     categoriasEgresoPromise,
     supabase.from("presupuestos").select("*").eq("mes", mesActualISO),
-    traerTodasLasFilas<Pick<Transaccion, "categoria_id" | "monto" | "naturaleza">>(
-      (desde, hasta) =>
-        supabase
-          .from("transacciones")
-          .select("categoria_id, monto, naturaleza")
-          .is("eliminado_en", null)
-          .in("naturaleza", ["egreso", "reembolso"])
-          .gte("fecha", rango.inicio)
-          .lt("fecha", rango.finExclusivo)
-          .range(desde, hasta),
-      "No se pudieron cargar los gastos del presupuesto",
-    ),
+    transaccionesPromise,
   ]);
 
   if (resPresupuestos.error) throw new Error(`No se pudieron cargar los presupuestos: ${resPresupuestos.error.message}`, { cause: resPresupuestos.error });

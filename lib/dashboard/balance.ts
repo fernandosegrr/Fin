@@ -7,8 +7,12 @@ import { aplicarTransferencias, calcularTotalesDetallados, type FilaParaTotales 
 import type { ResumenMes, TransaccionConCategoria, Transferencia } from "@/lib/types";
 import type { ClienteSupabase } from "@/lib/dashboard/shared";
 import { obtenerCuentas } from "@/lib/dashboard/accounts";
+import { acreditarRendimientosPendientes } from "@/lib/dashboard/returns-sync";
+import { exigirUsuario } from "@/lib/dashboard/shared";
 import { resumirLibro, naturalezaDe } from "@/lib/finance/ledger";
-import type { FilaFinanciera } from "@/lib/finance/types";
+import { calcularRendimientosAutomaticosPendientes, estimarRendimientosPendientes } from "@/lib/finance/returns";
+import { calcularTendenciaYComparativa } from "@/lib/finance/trends";
+import type { CuentaFinanciera, FilaFinanciera } from "@/lib/finance/types";
 
 // BALANCE MENSUAL
 // ─────────────────────────────────────────────
@@ -83,6 +87,7 @@ export interface BalanceMensual {
     /** Total real de movimientos del mes (puede ser mayor que `transacciones.length` si se alcanzó el límite de 200). */
     totalTransaccionesMes: number;
   };
+  rendimientosAcreditados?: { cantidad: number; montoNeto: number };
 }
 
 /**
@@ -233,24 +238,56 @@ async function obtenerBalanceMensualLegacy(
   };
 }
 
-export async function obtenerBalanceMensual(anioTarget?: number, mesTarget?: number): Promise<BalanceMensual> {
+export async function obtenerBalanceMensual(
+  anioTarget?: number,
+  mesTarget?: number,
+  opciones?: { cuentasPreloaded?: CuentaFinanciera[]; sincronizarAutomaticos?: boolean },
+): Promise<BalanceMensual> {
   const hoy = hoyEnMexico(); const anio = anioTarget ?? hoy.anio; const mes = mesTarget ?? hoy.mes;
   if (!esMesCalendario(anio, mes)) throw new Error("Selecciona un mes válido entre 2000 y 2100.");
   const db = await createClient(); const rango = rangoDelMes(anio, mes);
-  let cuentas;
-  try { cuentas = await obtenerCuentas(); }
-  catch (error) {
-    // Compatibilidad durante el despliegue aditivo; nunca convertir un fallo de red en saldo cero.
-    if (/cuentas_financieras.*(?:schema cache|does not exist)|could not find.*cuentas_financieras/i.test(String(error))) return obtenerBalanceMensualLegacy(anio, mes);
-    throw error;
+  let cuentas: CuentaFinanciera[];
+  if (opciones?.cuentasPreloaded) {
+    cuentas = opciones.cuentasPreloaded;
+  } else {
+    try { cuentas = await obtenerCuentas(); }
+    catch (error) {
+      // Compatibilidad durante el despliegue aditivo; nunca convertir un fallo de red en saldo cero.
+      if (/cuentas_financieras.*(?:schema cache|does not exist)|could not find.*cuentas_financieras/i.test(String(error))) return obtenerBalanceMensualLegacy(anio, mes);
+      throw error;
+    }
   }
-  const [filas, transferencias] = await Promise.all([
+  const [filasIniciales, transferencias] = await Promise.all([
     traerTodasLasFilas<FilaFinanciera>((desde, hasta) => db.from("transacciones").select(SELECT_LISTA).is("eliminado_en", null).lt("fecha", rango.finExclusivo).order("fecha", { ascending: false }).order("creado_en", { ascending: false }).order("id").range(desde, hasta), "No se pudo calcular el historial financiero completo"),
     traerTodasLasFilas<Transferencia>((desde, hasta) => db.from("transferencias").select("*").is("eliminado_en", null).lt("fecha", rango.finExclusivo).order("fecha", { ascending: false }).order("id").range(desde, hasta), "No se pudieron cargar los traspasos"),
   ]);
-  const finanzas = resumirLibro(cuentas, filas, transferencias, rango.inicio, rango.finExclusivo);
-  const { estimarRendimientosPendientes } = await import("@/lib/finance/returns");
+
+  let filas = filasIniciales;
+  let rendimientosAcreditados: { cantidad: number; montoNeto: number } | undefined;
   const fechaHoy = hoyISOEnMexico();
+
+  if (opciones?.sincronizarAutomaticos) {
+    try {
+      const pendientes = calcularRendimientosAutomaticosPendientes(cuentas, filas, transferencias, fechaHoy);
+      if (pendientes.length > 0) {
+        const userId = cuentas[0]?.user_id ?? (await exigirUsuario(db)).id;
+        const sync = await acreditarRendimientosPendientes({ db, userId, cuentas, pendientes });
+        if (sync.acreditados > 0) {
+          rendimientosAcreditados = { cantidad: sync.acreditados, montoNeto: sync.montoNeto };
+          filas = [...sync.transaccionesCreadas, ...filas].sort(
+            (a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en) || a.id.localeCompare(b.id),
+          );
+        }
+      }
+    } catch (error) {
+      console.error("Error sincronizando rendimientos automáticos:", error);
+    }
+  }
+
+  const finanzas = resumirLibro(cuentas, filas, transferencias, rango.inicio, rango.finExclusivo);
+  const { tendencia6Meses, comparativaMesAnterior } = calcularTendenciaYComparativa(cuentas, filas, transferencias, anio, mes, 6);
+  finanzas.tendencia6Meses = tendencia6Meses;
+  finanzas.comparativaMesAnterior = comparativaMesAnterior;
   const ultimoDia = new Date(`${rango.finExclusivo}T12:00:00Z`); ultimoDia.setUTCDate(ultimoDia.getUTCDate() - 1);
   finanzas.estimacionRendimientos = estimarRendimientosPendientes(cuentas, filas, transferencias, fechaHoy < rango.finExclusivo ? fechaHoy : ultimoDia.toISOString().slice(0, 10));
   const delMes = filas.filter(t => t.fecha >= rango.inicio);
@@ -263,16 +300,19 @@ export async function obtenerBalanceMensual(anioTarget?: number, mesTarget?: num
   const ingresos = redondearMonto(finanzas.ingresosTrabajo + finanzas.apoyos + finanzas.rendimientosNetos);
   const egresos = redondearMonto(finanzas.consumo - finanzas.reembolsos);
   const impuestoSeparado = delMes.filter(t => naturalezaDe(t) === "retencion").reduce((s, t) => s + aNumero(t.monto), 0);
-  return { actual: {
-    anio, mes, nombreMes: nombreDelMes(anio, mes), ingresos, egresos,
-    balance: redondearMonto(ingresos - egresos - impuestoSeparado),
-    saldoInicial: redondearMonto(finanzas.cuentas.filter(c => !c.excluida_disponible).reduce((s, c) => s + c.saldoInicial, 0)),
-    saldoTotalDisponible: finanzas.disponible, totalesEfectivo: porMetodo("efectivo"), totalesTarjeta: porMetodo("tarjeta"),
-    transferencias: traspasosDelMes, egresosFijos: totales.egresosFijos, egresosVariables: totales.egresosVariables,
-    egresosPorCategoria: totales.egresosPorCategoria, ingresosPorCliente: totales.ingresosPorCliente,
-    recurrentesCobrados: totales.recurrentesCobrados, transacciones: delMes, totalTransaccionesMes: delMes.length,
-    finanzas,
-  } };
+  return {
+    actual: {
+      anio, mes, nombreMes: nombreDelMes(anio, mes), ingresos, egresos,
+      balance: redondearMonto(ingresos - egresos - impuestoSeparado),
+      saldoInicial: redondearMonto(finanzas.cuentas.filter(c => !c.excluida_disponible).reduce((s, c) => s + c.saldoInicial, 0)),
+      saldoTotalDisponible: finanzas.disponible, totalesEfectivo: porMetodo("efectivo"), totalesTarjeta: porMetodo("tarjeta"),
+      transferencias: traspasosDelMes, egresosFijos: totales.egresosFijos, egresosVariables: totales.egresosVariables,
+      egresosPorCategoria: totales.egresosPorCategoria, ingresosPorCliente: totales.ingresosPorCliente,
+      recurrentesCobrados: totales.recurrentesCobrados, transacciones: delMes, totalTransaccionesMes: delMes.length,
+      finanzas,
+    },
+    rendimientosAcreditados,
+  };
 }
 
 // ─────────────────────────────────────────────

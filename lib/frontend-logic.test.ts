@@ -29,4 +29,13 @@ test("los filtros combinan texto, categoría y método sin modificar la lista or
   assert.deepEqual(resultado.map((item) => item.id), ["1"]);
   assert.equal(items.length, 2);
   assert.deepEqual(filterTransactions(items, { busqueda: "comida", tipo: "ingreso", metodo: "todos" }), []);
+
+  const conCuenta: TransaccionConCategoria[] = [
+    { ...items[0], cuenta_id: "cta-1" },
+    { ...items[1], cuenta_id: "cta-2" },
+  ];
+  assert.deepEqual(
+    filterTransactions(conCuenta, { busqueda: "", tipo: "todos", metodo: "todos", cuentaId: "cta-2" }).map((item) => item.id),
+    ["2"],
+  );
 });

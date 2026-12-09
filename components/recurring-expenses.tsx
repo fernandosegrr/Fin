@@ -3,6 +3,7 @@
 import { Clock, Plus, CheckCircle2, Zap, Trash2, Calendar, CreditCard, Banknote, X, Loader2, Pencil } from "lucide-react";
 import { SpotlightCard } from "@/components/react-bits/SpotlightCard";
 import { GlowButton } from "@/components/react-bits/GlowButton";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatearMonto } from "@/lib/format";
 import { useRecurringExpenses, type RecurringExpensesProps } from "./recurring/use-recurring-expenses";
 import { diaCobroEnMes } from "./recurring/dates";
@@ -12,7 +13,8 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
   const {
     modalAbierto, editando, nombre, setNombre, montoTexto, setMontoTexto, diaCobro, setDiaCobro,
     categoriaId, setCategoriaId, metodoPago, setMetodoPago, isSaving, errorForm, errorLista,
-    abrirModalNuevo, abrirModalEditar, cerrarModalProgramar, agregarRecurrente, eliminarRecurrente,
+    porEliminar, setPorEliminar, solicitarEliminarRecurrente, confirmarEliminarRecurrente,
+    abrirModalNuevo, abrirModalEditar, cerrarModalProgramar, agregarRecurrente,
     ejecutarCobro, cobradosEsteMes, recurrentes, procesando, registrados, nombreMesVisto,
     esMesEnCurso, hoyDia, categoriaEgresoDefault, totalProgramado, totalRegistrado,
   } = useRecurringExpenses(props);
@@ -25,7 +27,7 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
             <p className="text-xs font-bold uppercase tracking-wider text-[#5E7165]">Total Comprometido</p>
             <Clock className="h-4 w-4 text-[#795F84]" />
           </div>
-          <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#1C3028]">
+          <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#1C3028] money-value">
             {formatearMonto(totalProgramado)}
           </p>
           <p className="text-[11px] text-[#7A897D] mt-1">Suma mensual de suscripciones fijas</p>
@@ -36,7 +38,7 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
             <p className="text-xs font-bold uppercase tracking-wider text-[#286F50]">Ya Pagado</p>
             <CheckCircle2 className="h-4 w-4 text-[#286F50]" />
           </div>
-          <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#286F50]">
+          <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#286F50] money-value">
             {formatearMonto(totalRegistrado)}
           </p>
           <p className="text-[11px] text-[#7A897D] mt-1">Cobros marcados en {nombreMesVisto}</p>
@@ -47,7 +49,7 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
             <p className="text-xs font-bold uppercase tracking-wider text-[#5E7165]">Por Cubrir</p>
             <Zap className="h-4 w-4 text-[#A66E31]" />
           </div>
-          <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#A66E31]">
+          <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#A66E31] money-value">
             {formatearMonto(Math.max(0, totalProgramado - totalRegistrado))}
           </p>
           <p className="text-[11px] text-[#7A897D] mt-1">Restante estimado este mes</p>
@@ -127,7 +129,7 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
                     </div>
 
                     <div className="flex items-center gap-2 mt-1 text-xs text-[#5E7165]">
-                      <span className="font-bold text-[#AA524A] text-xs">
+                      <span className="font-bold text-[#AA524A] text-xs money-value">
                         {formatearMonto(rec.monto)}
                       </span>
                       <span>·</span>
@@ -211,7 +213,7 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => eliminarRecurrente(rec)}
+                      onClick={() => solicitarEliminarRecurrente(rec)}
                       className="p-1.5 text-[#7A897D] hover:text-[#AA524A] rounded-lg transition-all"
                       title="Eliminar pago recurrente"
                     >
@@ -390,6 +392,16 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        abierto={Boolean(porEliminar)}
+        titulo="Eliminar pago recurrente"
+        descripcion={porEliminar ? `¿Eliminar la suscripción "${porEliminar.nombre}"? Los cobros ya registrados no se borran.` : ""}
+        confirmarTexto="Sí, eliminar"
+        variante="danger"
+        onCancelar={() => setPorEliminar(null)}
+        onConfirmar={confirmarEliminarRecurrente}
+      />
     </section>
   );
 }

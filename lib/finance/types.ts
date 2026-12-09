@@ -28,6 +28,7 @@ export interface CuentaFinanciera {
   limite_preferente: number;
   limite_segundo_tramo: number;
   plan: string | null;
+  rendimiento_automatico?: boolean;
 }
 
 export interface CuentaConSaldo extends CuentaFinanciera {
@@ -54,6 +55,8 @@ export type FilaFinanciera = TransaccionConCategoria & {
 export interface ResumenFinanciero {
   gastosDestino?: { mes: import("./spending").ResumenGastosDestino; historico: import("./spending").ResumenGastosDestino };
   estimacionRendimientos?: import("./returns").EstimacionAcumulada;
+  tendencia6Meses?: import("./trends").PuntoTendencia6Meses[];
+  comparativaMesAnterior?: import("./trends").ComparativaMesAnterior;
   cuentas: CuentaConSaldo[];
   disponible: number;
   ahorro: number;

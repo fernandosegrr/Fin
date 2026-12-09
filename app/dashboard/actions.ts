@@ -14,9 +14,17 @@ import * as domainHistory from "@/lib/dashboard/history";
 import * as domainAccounts from "@/lib/dashboard/accounts";
 import * as domainAudit from "@/lib/dashboard/audit";
 import * as domainLedger from "@/lib/dashboard/ledger";
+import { revalidatePath } from "next/cache";
+import { sincronizarRendimientosAutomaticos } from "@/lib/dashboard/returns-sync";
 
 export async function obtenerCuentas() { return domainAccounts.obtenerCuentas(); }
 export async function guardarCuenta(...args: Parameters<typeof domainAccounts.guardarCuenta>) { return domainAccounts.guardarCuenta(...args); }
+export async function alternarRendimientoAutomatico(...args: Parameters<typeof domainAccounts.alternarRendimientoAutomatico>) { return domainAccounts.alternarRendimientoAutomatico(...args); }
+export async function sincronizarRendimientos() {
+  const resultado = await sincronizarRendimientosAutomaticos();
+  revalidatePath("/dashboard");
+  return { acreditados: resultado.acreditados, montoNeto: resultado.montoNeto };
+}
 export async function registrarRendimiento(...args: Parameters<typeof domainAccounts.registrarRendimiento>) { return domainAccounts.registrarRendimiento(...args); }
 export async function ajustarSaldoCuenta(...args: Parameters<typeof domainAccounts.ajustarSaldoCuenta>) { return domainAccounts.ajustarSaldoCuenta(...args); }
 export async function restaurarTransferencia(...args: Parameters<typeof domainTransfers.restaurarTransferencia>) { return domainTransfers.restaurarTransferencia(...args); }

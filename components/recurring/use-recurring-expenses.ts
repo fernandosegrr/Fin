@@ -4,21 +4,16 @@ import { startTransition, useEffect, useRef, useMemo, useOptimistic, useState } 
 import { parsearMonto, capitalizarPrimeraLetra } from "@/lib/format";
 import { hoyEnMexico, hoyISOEnMexico, nombreDelMes } from "@/lib/dates";
 import { useEscapeKey } from "@/lib/use-escape-key";
+import type { CuentaFinanciera } from "@/lib/finance/types";
 import type { Categoria, GastoRecurrente, MetodoPago } from "@/lib/types";
 import { actualizarGastoRecurrente, crearGastoRecurrente, eliminarGastoRecurrente } from "@/app/dashboard/actions";
 import { fechaCobroEnMesVisto } from "./dates";
 
 export interface RecurringExpensesProps {
   categorias: Categoria[];
+  cuentas?: CuentaFinanciera[];
   /** Gastos recurrentes iniciales cargados desde Supabase (SSR) */
   initialGastosRecurrentes: GastoRecurrente[];
-  /**
-   * IDs de suscripciones ya cobradas en el mes que se está viendo. Se agrega
-   * en el servidor sobre TODAS las transacciones del mes: derivarlo aquí de
-   * la lista recortada a 200 filas hacía que en un mes con mucho movimiento
-   * una suscripción ya pagada volviera a aparecer como pendiente — y volver a
-   * cobrarla duplicaba el gasto.
-   */
   recurrentesCobrados: string[];
   /** Mes que se está viendo (1-12) y su año: el cobro se registra DENTRO de ese mes. */
   anio: number;
@@ -28,11 +23,11 @@ export interface RecurringExpensesProps {
     monto: number;
     descripcion: string;
     metodo_pago: MetodoPago;
+    cuenta_id?: string;
     gasto_recurrente_id: string;
     fecha: string;
     tipo: "egreso";
   }) => Promise<void>;
-  /** Recarga la lista persistida (crear/eliminar suscripción). Sin esto, al terminar el optimistic UI se revierte al snapshot viejo. */
   onListaCambiada?: () => void;
 }
 
@@ -40,6 +35,7 @@ let contadorOptimista = 0;
 
 export function useRecurringExpenses({
   categorias,
+  cuentas = [],
   initialGastosRecurrentes,
   recurrentesCobrados,
   anio,
@@ -48,6 +44,7 @@ export function useRecurringExpenses({
   onListaCambiada,
 }: RecurringExpensesProps) {
   const [modalAbierto, setModalAbierto] = useState(false);
+  const [porEliminar, setPorEliminar] = useState<GastoRecurrente | null>(null);
   const [editando, setEditando] = useState<GastoRecurrente | null>(null);
   const [nombre, setNombre] = useState("");
   const [montoTexto, setMontoTexto] = useState("");
@@ -91,15 +88,12 @@ export function useRecurringExpenses({
 
   useEscapeKey(modalAbierto, cerrarModalProgramar);
 
-  // Derivado de las transacciones reales del mes (no memoria del navegador): sobrevive
-  // a cambios de pestaña/refrescos y evita cobrar la misma suscripción dos veces.
   const cobradosEsteMes = useMemo(() => new Set(recurrentesCobrados), [recurrentesCobrados]);
 
   const hoy = hoyEnMexico();
   const esMesEnCurso = anio === hoy.anio && mes === hoy.mes;
   const nombreMesVisto = capitalizarPrimeraLetra(nombreDelMes(anio, mes));
 
-  // Optimistic UI para eliminaciones y creaciones
   const [recurrentes, setRecurrentesOptimista] = useOptimistic<
     GastoRecurrente[],
     { accion: "crear" | "actualizar" | "eliminar"; item: GastoRecurrente }
@@ -111,11 +105,6 @@ export function useRecurringExpenses({
   });
 
   const hoyDia = hoy.dia;
-
-  // IDs de gastos recurrentes con un cobro en curso: deshabilita sus botones
-  // de "Pagar" mientras se resuelve, para que un doble clic/doble tap (común
-  // en móvil con red lenta) no alcance a registrar el mismo cobro dos veces
-  // antes de que la UI se entere de que ya se cobró.
   const [procesando, setProcesando] = useState<Set<string>>(new Set());
   const bloqueadosRef = useRef(new Set<string>());
   const [registrados, setRegistrados] = useState(new Set<string>());
@@ -181,10 +170,14 @@ export function useRecurringExpenses({
     });
   }
 
-  function eliminarRecurrente(rec: GastoRecurrente) {
-    if (!confirm(`¿Eliminar la suscripción "${rec.nombre}"? Los cobros ya registrados no se borran.`)) {
-      return;
-    }
+  function solicitarEliminarRecurrente(rec: GastoRecurrente) {
+    setPorEliminar(rec);
+  }
+
+  function confirmarEliminarRecurrente() {
+    if (!porEliminar) return;
+    const rec = porEliminar;
+    setPorEliminar(null);
     setErrorLista(null);
     startTransition(async () => {
       setRecurrentesOptimista({ accion: "eliminar", item: rec });
@@ -197,31 +190,32 @@ export function useRecurringExpenses({
     });
   }
 
-  async function ejecutarCobro(rec: GastoRecurrente, metodoPagoElegido: MetodoPago) {
+  async function ejecutarCobro(rec: GastoRecurrente, metodoPagoElegido: MetodoPago, cuentaIdElegida?: string) {
     const clave = `${anio}-${mes}-${rec.id}`;
     if (bloqueadosRef.current.has(clave) || cobradosEsteMes.has(rec.id) || registrados.has(clave) || !rec.categoria_id) return;
     bloqueadosRef.current.add(clave);
     setProcesando((prev) => new Set(prev).add(rec.id));
 
     const catId = rec.categoria_id;
+    const cuenta =
+      (cuentaIdElegida ? cuentas.find(c => c.id === cuentaIdElegida) : undefined) ??
+      cuentas.find(c => !c.archivada && c.codigo === (metodoPagoElegido === "efectivo" ? "efectivo" : "principal")) ??
+      cuentas.find(c => !c.archivada && c.metodo_pago === metodoPagoElegido);
+
     try {
       await onRegistrarTransaccion({
         categoria_id: catId,
         monto: rec.monto,
         descripcion: `Pago recurrente: ${rec.nombre}`,
-        metodo_pago: metodoPagoElegido,
+        metodo_pago: cuenta?.metodo_pago ?? metodoPagoElegido,
+        cuenta_id: cuenta?.id,
         gasto_recurrente_id: rec.id,
-        // El cobro se fecha DENTRO del mes que se está viendo. Antes siempre
-        // usaba la fecha de hoy: cobrar una suscripción desde un mes pasado
-        // metía el gasto en el mes actual y la tarjeta "ya cobrada" nunca se
-        // marcaba en el mes donde se había hecho clic.
         fecha: fechaCobroEnMesVisto(anio, mes, rec.dia_cobro, esMesEnCurso, hoyISOEnMexico()),
         tipo: "egreso",
       });
       setRegistrados(prev => new Set(prev).add(clave));
     } catch {
-      // El toast de error ya lo muestra el padre (onRegistrarTransaccion);
-      // aquí solo nos interesa liberar el botón en el `finally`.
+      // El toast de error ya lo muestra el padre
     } finally {
       bloqueadosRef.current.delete(clave);
       setProcesando((prev) => {
@@ -239,7 +233,8 @@ export function useRecurringExpenses({
   return {
     modalAbierto, editando, nombre, setNombre, montoTexto, setMontoTexto, diaCobro, setDiaCobro,
     categoriaId, setCategoriaId, metodoPago, setMetodoPago, isSaving, errorForm, errorLista,
-    abrirModalNuevo, abrirModalEditar, cerrarModalProgramar, agregarRecurrente, eliminarRecurrente,
+    porEliminar, setPorEliminar, solicitarEliminarRecurrente, confirmarEliminarRecurrente,
+    abrirModalNuevo, abrirModalEditar, cerrarModalProgramar, agregarRecurrente,
     ejecutarCobro, cobradosEsteMes, recurrentes, procesando, registrados, nombreMesVisto,
     esMesEnCurso, hoyDia, categoriaEgresoDefault, totalProgramado, totalRegistrado,
   };

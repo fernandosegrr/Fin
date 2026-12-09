@@ -11,10 +11,16 @@ import type { MetaAhorro } from "@/lib/types";
 
 export async function obtenerMetaAhorro(): Promise<MetaAhorro | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("metas_ahorro")
-    .select("id, nombre, monto_objetivo, fecha_limite")
+    .select("id, nombre, monto_objetivo, fecha_limite, cuenta_id")
     .maybeSingle();
+  if (error && /cuenta_id/i.test(error.message)) {
+    ({ data, error } = await supabase
+      .from("metas_ahorro")
+      .select("id, nombre, monto_objetivo, fecha_limite")
+      .maybeSingle() as typeof data extends never ? never : { data: typeof data; error: typeof error });
+  }
   if (error) {
     if (/metas_ahorro/i.test(error.message) &&
       /could not find .* in the schema cache|relation .* does not exist/i.test(error.message)) return null;
@@ -26,6 +32,7 @@ export async function obtenerMetaAhorro(): Promise<MetaAhorro | null> {
     nombre: data.nombre as string,
     monto_objetivo: aNumero(data.monto_objetivo),
     fecha_limite: (data.fecha_limite as string | null) ?? null,
+    cuenta_id: ("cuenta_id" in data ? (data.cuenta_id as string | null) : null) ?? null,
   };
 }
 
@@ -35,6 +42,7 @@ export async function guardarMetaAhorro(input: {
   nombre: string;
   monto_objetivo: number;
   fecha_limite?: string | null;
+  cuenta_id?: string | null;
 }): Promise<ResultadoMetaAhorro> {
   try {
     const nombre = input.nombre.trim();
@@ -44,6 +52,7 @@ export async function guardarMetaAhorro(input: {
     }
     const fechaLimite = input.fecha_limite?.trim() || null;
     if (fechaLimite && !esFechaISO(fechaLimite)) return { ok: false, error: "La fecha límite no es válida." };
+    const cuentaId = input.cuenta_id?.trim() || null;
 
     const supabase = await createClient();
     const user = await exigirUsuario(supabase);
@@ -52,6 +61,7 @@ export async function guardarMetaAhorro(input: {
       nombre,
       monto_objetivo: redondearMonto(input.monto_objetivo),
       fecha_limite: fechaLimite,
+      cuenta_id: cuentaId,
     };
 
     const { data: existente, error: errorConsulta } = await supabase.from("metas_ahorro").select("id").eq("user_id", user.id).maybeSingle();
@@ -60,7 +70,7 @@ export async function guardarMetaAhorro(input: {
       ? supabase.from("metas_ahorro").update(payload).eq("id", existente.id)
       : supabase.from("metas_ahorro").insert(payload);
 
-    const { data, error } = await query.select("id, nombre, monto_objetivo, fecha_limite").single();
+    const { data, error } = await query.select("id, nombre, monto_objetivo, fecha_limite, cuenta_id").single();
     if (error) return { ok: false, error: error.message };
 
     revalidatePath("/dashboard");
@@ -71,6 +81,7 @@ export async function guardarMetaAhorro(input: {
         nombre: data.nombre as string,
         monto_objetivo: aNumero(data.monto_objetivo),
         fecha_limite: (data.fecha_limite as string | null) ?? null,
+        cuenta_id: (data.cuenta_id as string | null) ?? null,
       },
     };
   } catch (err) {
@@ -85,5 +96,3 @@ export async function eliminarMetaAhorro(): Promise<void> {
   if (error) throw errorDeBaseDatos(error);
   revalidatePath("/dashboard");
 }
-
-// ─────────────────────────────────────────────

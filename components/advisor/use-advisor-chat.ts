@@ -215,7 +215,6 @@ export function useAdvisorChat(anio: number, mes: number, onDatosCambiados?: () 
 
   async function borrarConversacion() {
     if (enviando || borrando) return;
-    if (!confirm("¿Borrar la conversación? Las notas que el asesor recuerde de ti se conservan.")) return;
     setBorrando(true);
     try {
       const resultado = await borrarHistorialAsesor();

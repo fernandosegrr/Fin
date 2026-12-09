@@ -27,6 +27,7 @@ export function useTransactions({ initialTransacciones, categorias, clientes, on
   const [busqueda, setBusqueda] = useState("");
   const [filtroTipo, setFiltroTipo] = useState<"todos" | "ingreso" | "egreso">("todos");
   const [filtroMetodo, setFiltroMetodo] = useState<"todos" | MetodoPago>("todos");
+  const [filtroCuentaId, setFiltroCuentaId] = useState<string>("");
 
   const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
 
@@ -48,8 +49,8 @@ export function useTransactions({ initialTransacciones, categorias, clientes, on
 
   // Filtrado de transacciones
   const transaccionesFiltradas = useMemo(
-    () => filterTransactions(transacciones, { busqueda, tipo: filtroTipo, metodo: filtroMetodo }),
-    [transacciones, busqueda, filtroTipo, filtroMetodo],
+    () => filterTransactions(transacciones, { busqueda, tipo: filtroTipo, metodo: filtroMetodo, cuentaId: filtroCuentaId }),
+    [transacciones, busqueda, filtroTipo, filtroMetodo, filtroCuentaId],
   );
 
   async function resolverClienteId(datos: DatosNuevaTransaccion): Promise<string | null> {
@@ -192,6 +193,7 @@ export function useTransactions({ initialTransacciones, categorias, clientes, on
   return {
     modalCapturaAbierto, setModalCapturaAbierto, modalCategoriasAbierto, setModalCategoriasAbierto,
     transaccionAEditar, busqueda, setBusqueda, filtroTipo, setFiltroTipo, filtroMetodo, setFiltroMetodo,
+    filtroCuentaId, setFiltroCuentaId,
     errorEnvio, transacciones, transaccionesFiltradas, manejarEnvio, manejarEliminar, abrirEdicion, abrirNuevo,
   };
 }

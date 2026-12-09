@@ -45,7 +45,7 @@ export function MonthInsights({ actual }: { actual: BalanceMensual["actual"] }) 
                 </span>
               </div>
               <p
-                className={`text-lg sm:text-xl font-black tabular-nums tracking-tight mt-0.5 ${
+                className={`text-lg sm:text-xl font-black tabular-nums tracking-tight mt-0.5 money-value ${
                   color === "rose" ? "text-[#AA524A]" : color === "amber" ? "text-[#A66E31]" : "text-[#286F50]"
                 }`}
               >
@@ -72,7 +72,7 @@ export function MonthInsights({ actual }: { actual: BalanceMensual["actual"] }) 
                 <ShieldCheck className="h-3.5 w-3.5 text-[#62688B] shrink-0" />
                 <div>
                   <p className="text-[10px] text-[#5E7165] leading-none">Gastos fijos</p>
-                  <p className="font-bold text-[#263D33] tabular-nums mt-0.5">
+                  <p className="font-bold text-[#263D33] tabular-nums mt-0.5 money-value">
                     {formatearMonto(actual.egresosFijos)}
                   </p>
                 </div>
@@ -88,6 +88,21 @@ export function MonthInsights({ actual }: { actual: BalanceMensual["actual"] }) 
                 </p>
               </div>
             </div>
+
+            {actual.finanzas?.comparativaMesAnterior && actual.finanzas.comparativaMesAnterior.deltaGastosPct !== null && (
+              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F4F7F2] border border-[#DCE4DB]">
+                <div>
+                  <p className="text-[10px] text-[#5E7165] leading-none">Gastos vs mes ant.</p>
+                  <p className={`font-bold tabular-nums mt-0.5 ${
+                    actual.finanzas.comparativaMesAnterior.deltaGastosPct <= 0 ? "text-[#286F50]" : "text-[#AA524A]"
+                  }`}>
+                    {actual.finanzas.comparativaMesAnterior.deltaGastosPct >= 0
+                      ? `+${actual.finanzas.comparativaMesAnterior.deltaGastosPct}%`
+                      : `${actual.finanzas.comparativaMesAnterior.deltaGastosPct}%`}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

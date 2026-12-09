@@ -1,4 +1,5 @@
 import { reintentarLectura } from "@/lib/supabase/retry";
+import { obtenerCuentas } from "@/lib/dashboard/accounts";
 import { obtenerBalanceMensual } from "@/lib/dashboard/balance";
 import { obtenerPresupuestosConCategorias } from "@/lib/dashboard/budgets";
 import { obtenerCategorias } from "@/lib/dashboard/categories";
@@ -15,13 +16,14 @@ export interface DatosDashboard {
   clientes: Cliente[];
   meta: MetaAhorro | null;
   categorias: Categoria[];
+  rendimientosAcreditados?: { cantidad: number; montoNeto: number };
 }
 
 /**
  * Carga unificada de TODO el estado del dashboard en una sola Server Action.
- * Al ejecutarse en el servidor, comparte una única llamada memoizada a createClient(),
- * evita 6 roundtrips HTTP independientes desde el cliente y previene colisiones
- * o carreras en la rotación de tokens.
+ * Respeta el límite de 6 conexiones salientes simultáneas de Cloudflare Workers
+ * agrupando lecturas en etapas de <= 5 subrequests y reutilizando cuentas,
+ * categorías y transacciones en memoria para evitar consultas duplicadas.
  */
 export async function obtenerDatosDashboard(
   anioTarget?: number,
@@ -36,19 +38,39 @@ export async function obtenerDatosDashboard(
     }
   }
 
-  // Workers permite seis conexiones salientes simultáneas. El balance abre
-  // cuatro consultas y las otras dos lecturas completan el primer grupo.
-  const [balance, categorias, gastosRecurrentes] =
-    await Promise.all([
-      cargar("balance", () => obtenerBalanceMensual(anioTarget, mesTarget)),
-      cargar("categorias", obtenerCategorias),
-      cargar("gastos recurrentes", obtenerGastosRecurrentes),
-    ]);
-  const [presupuestos, clientes, meta] = await Promise.all([
-      cargar("presupuestos", () => obtenerPresupuestosConCategorias(anioTarget, mesTarget, categorias)),
-      cargar("clientes", obtenerClientes),
-      cargar("meta de ahorro", obtenerMetaAhorro),
-    ]);
+  // Etapa 1 (5 conexiones paralelas): catálogos y configuración base.
+  const [cuentas, categorias, gastosRecurrentes, clientes, meta] = await Promise.all([
+    cargar("cuentas", () =>
+      obtenerCuentas().catch(error => {
+        if (/cuentas_financieras.*(?:schema cache|does not exist)|could not find.*cuentas_financieras/i.test(String(error))) {
+          return null;
+        }
+        throw error;
+      }),
+    ),
+    cargar("categorias", obtenerCategorias),
+    cargar("gastos recurrentes", obtenerGastosRecurrentes),
+    cargar("clientes", obtenerClientes),
+    cargar("meta de ahorro", obtenerMetaAhorro),
+  ]);
+
+  // Etapa 2 (2 conexiones paralelas): libro completo + sincronización de rendimientos en memoria/delta.
+  const balance = await cargar("balance", () =>
+    obtenerBalanceMensual(anioTarget, mesTarget, {
+      cuentasPreloaded: cuentas ?? undefined,
+      sincronizarAutomaticos: !anioTarget && !mesTarget,
+    }),
+  );
+
+  // Etapa 3 (1 sola consulta): presupuestos reutilizando categorías y transacciones del mes.
+  const presupuestos = await cargar("presupuestos", () =>
+    obtenerPresupuestosConCategorias(
+      anioTarget,
+      mesTarget,
+      categorias,
+      balance.actual.finanzas ? balance.actual.transacciones : undefined,
+    ),
+  );
 
   return {
     balance,
@@ -57,5 +79,6 @@ export async function obtenerDatosDashboard(
     clientes,
     meta,
     categorias,
+    rendimientosAcreditados: balance.rendimientosAcreditados,
   };
 }

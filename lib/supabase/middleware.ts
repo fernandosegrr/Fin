@@ -13,6 +13,10 @@ function sinCache(response: NextResponse): NextResponse {
 }
 
 export async function updateSession(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/api/cron/")) {
+    return sinCache(NextResponse.next({ request }));
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 

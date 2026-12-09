@@ -1,6 +1,7 @@
 "use client";
 
-import { Search, Plus, Layers, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Search, Layers, ArrowUpRight, ArrowDownRight, ArrowRightLeft, History } from "lucide-react";
 import { formatearFechaCorta } from "@/lib/dates";
 import { formatearMonto } from "@/lib/format";
 import { GlowButton } from "@/components/react-bits/GlowButton";
@@ -12,7 +13,7 @@ import { useTransactions } from "./transactions/use-transactions";
 import type { CuentaFinanciera } from "@/lib/finance/types";
 import { naturalezaDe, signoMovimiento } from "@/lib/finance/ledger";
 import { NOMBRES_NATURALEZA } from "@/lib/finance/types";
-import { useEffect, useState } from "react";
+import { ETIQUETA_RENDIMIENTO_AUTO } from "@/lib/finance/returns";
 
 interface Props {
   initialTransacciones: TransaccionConCategoria[];
@@ -22,6 +23,7 @@ interface Props {
   clientes?: Cliente[];
   cuentas?: CuentaFinanciera[];
   onTransaccionCambiada?: (mensajeToast?: { texto: string; tipo?: "success" | "error" | "info" }) => void;
+  onAbrirHistorial?: () => void;
 }
 
 export function TransactionsSection({
@@ -31,34 +33,50 @@ export function TransactionsSection({
   clientes = [],
   cuentas = [],
   onTransaccionCambiada,
+  onAbrirHistorial,
 }: Props) {
   const {
     modalCapturaAbierto, setModalCapturaAbierto, modalCategoriasAbierto, setModalCategoriasAbierto,
     transaccionAEditar, busqueda, setBusqueda, filtroTipo, setFiltroTipo, filtroMetodo, setFiltroMetodo,
-    errorEnvio, transacciones, transaccionesFiltradas, manejarEnvio, manejarEliminar, abrirEdicion, abrirNuevo,
+    filtroCuentaId, setFiltroCuentaId,
+    errorEnvio, transacciones, transaccionesFiltradas, manejarEnvio, manejarEliminar, abrirEdicion,
   } = useTransactions({ initialTransacciones, categorias, clientes, onTransaccionCambiada });
+
   const [limiteVisible, setLimiteVisible] = useState(50);
-  useEffect(() => setLimiteVisible(50), [busqueda, filtroTipo, filtroMetodo]);
+  useEffect(() => setLimiteVisible(50), [busqueda, filtroTipo, filtroMetodo, filtroCuentaId]);
+
+  const cuentasActivas = useMemo(() => cuentas.filter(c => !c.archivada), [cuentas]);
+  const nombresCuentas = useMemo(() => new Map(cuentas.map(c => [c.id, c.nombre])), [cuentas]);
 
   return (
     <>
       <section className="mt-4 pb-8">
         <SpotlightCard
-          spotlightColor="rgba(16, 244, 177, 0.12)"
+          spotlightColor="#C8DCCB"
           className="bg-white border border-[#DCE4DB] p-5 sm:p-6 rounded-3xl shadow-xl shadow-black/5"
         >
-          {/* Controls Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          {/* Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
-              <h2 className="text-base sm:text-lg font-black text-[#1C3028] tracking-tight">
-                Movimientos
+              <h2 className="text-base sm:text-lg font-bold text-[#1C3028] tracking-tight">
+                Movimientos del mes
               </h2>
               <p className="text-xs text-[#5E7165]">
-                Mostrando {Math.min(limiteVisible, transaccionesFiltradas.length)} de {transaccionesFiltradas.length} resultados · {transacciones.length} movimientos en el mes
+                {transaccionesFiltradas.length} de {transacciones.length} movimientos
               </p>
             </div>
 
             <div className="flex items-center gap-2">
+              {onAbrirHistorial && (
+                <GlowButton
+                  variant="secondary"
+                  onClick={onAbrirHistorial}
+                  className="!py-1.5 !px-3 !text-xs"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  Todo el historial
+                </GlowButton>
+              )}
               <GlowButton
                 variant="secondary"
                 onClick={() => setModalCategoriasAbierto(true)}
@@ -67,18 +85,10 @@ export function TransactionsSection({
                 <Layers className="h-3.5 w-3.5" />
                 Categorías
               </GlowButton>
-              <GlowButton
-                variant="primary"
-                onClick={abrirNuevo}
-                className="!py-1.5 !px-3.5 !text-xs"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Nuevo
-              </GlowButton>
             </div>
           </div>
 
-          {/* Bar de búsqueda y Filtros */}
+          {/* Búsqueda y filtros */}
           <div className="space-y-3 mb-5">
             <div className="relative">
               <Search className="absolute left-3.5 top-3 h-4 w-4 text-[#5E7165]" />
@@ -88,106 +98,93 @@ export function TransactionsSection({
                 placeholder="Buscar por concepto, categoría o cliente..."
                 value={busqueda}
                 onChange={(e) => setBusqueda(e.target.value)}
-                className="w-full rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] pl-10 pr-4 py-2.5 text-xs text-[#1C3028] placeholder:text-[#7A897D] focus:border-emerald-400/50 focus:outline-none transition-colors"
+                className="w-full rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] pl-10 pr-4 py-2.5 text-xs text-[#1C3028] placeholder:text-[#7A897D] focus:border-[#286F50] focus:outline-none transition-colors"
               />
             </div>
 
-            {/* Chips de filtro */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex rounded-xl bg-[#F7F9F5] p-1 border border-[#DCE4DB] text-xs">
-                <button
-                  type="button"
-                  aria-pressed={filtroTipo === "todos"}
-                  onClick={() => setFiltroTipo("todos")}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                    filtroTipo === "todos"
-                      ? "bg-[#E8EEE7] text-[#1C3028] shadow-sm"
-                      : "text-[#5E7165] hover:text-[#1C3028]"
-                  }`}
-                >
-                  Todos
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={filtroTipo === "egreso"}
-                  onClick={() => setFiltroTipo("egreso")}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                    filtroTipo === "egreso"
-                      ? "bg-rose-500/20 text-[#AA524A] border border-rose-500/30 shadow-sm"
-                      : "text-[#5E7165] hover:text-[#1C3028]"
-                  }`}
-                >
-                  Egresos
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={filtroTipo === "ingreso"}
-                  onClick={() => setFiltroTipo("ingreso")}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                    filtroTipo === "ingreso"
-                      ? "bg-emerald-500/20 text-[#286F50] border border-emerald-500/30 shadow-sm"
-                      : "text-[#5E7165] hover:text-[#1C3028]"
-                  }`}
-                >
-                  Ingresos
-                </button>
+                {(["todos", "egreso", "ingreso"] as const).map(tipo => (
+                  <button
+                    key={tipo}
+                    type="button"
+                    aria-pressed={filtroTipo === tipo}
+                    onClick={() => setFiltroTipo(tipo)}
+                    className={`px-3 py-1 rounded-lg font-semibold transition-all ${
+                      filtroTipo === tipo
+                        ? tipo === "egreso"
+                          ? "bg-[#FCF0ED] text-[#AA524A] shadow-sm"
+                          : tipo === "ingreso"
+                            ? "bg-[#EDF5EF] text-[#286F50] shadow-sm"
+                            : "bg-white text-[#1C3028] shadow-sm"
+                        : "text-[#5E7165] hover:text-[#1C3028]"
+                    }`}
+                  >
+                    {tipo === "todos" ? "Todos" : tipo === "egreso" ? "Gastos" : "Ingresos"}
+                  </button>
+                ))}
               </div>
 
-              {/* Filtro por Método de Pago */}
-              <div className="flex rounded-xl bg-[#F7F9F5] p-1 border border-[#DCE4DB] text-xs">
-                <button
-                  type="button"
-                  onClick={() => setFiltroMetodo("todos")}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                    filtroMetodo === "todos"
-                      ? "bg-[#E8EEE7] text-[#1C3028] shadow-sm"
-                      : "text-[#5E7165] hover:text-[#1C3028]"
-                  }`}
-                >
-                  Todas las cuentas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFiltroMetodo("tarjeta")}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                    filtroMetodo === "tarjeta"
-                      ? "bg-cyan-500/20 text-[#317D7D] border border-cyan-500/30 shadow-sm"
-                      : "text-[#5E7165] hover:text-[#1C3028]"
-                  }`}
-                >
-                  💳 Tarjeta
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFiltroMetodo("efectivo")}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                    filtroMetodo === "efectivo"
-                      ? "bg-amber-500/20 text-[#A66E31] border border-amber-500/30 shadow-sm"
-                      : "text-[#5E7165] hover:text-[#1C3028]"
-                  }`}
-                >
-                  💵 Efectivo
-                </button>
-              </div>
+              {cuentasActivas.length > 0 ? (
+                <div className="flex flex-wrap rounded-xl bg-[#F7F9F5] p-1 border border-[#DCE4DB] text-xs gap-0.5">
+                  <button
+                    type="button"
+                    aria-pressed={filtroCuentaId === ""}
+                    onClick={() => setFiltroCuentaId("")}
+                    className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
+                      filtroCuentaId === "" ? "bg-white text-[#1C3028] shadow-sm" : "text-[#5E7165] hover:text-[#1C3028]"
+                    }`}
+                  >
+                    Todas las cuentas
+                  </button>
+                  {cuentasActivas.map(c => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={filtroCuentaId === c.id}
+                      onClick={() => setFiltroCuentaId(c.id)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
+                        filtroCuentaId === c.id ? "bg-white text-[#286F50] shadow-sm" : "text-[#5E7165] hover:text-[#1C3028]"
+                      }`}
+                    >
+                      {c.nombre}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex rounded-xl bg-[#F7F9F5] p-1 border border-[#DCE4DB] text-xs">
+                  {(["todos", "tarjeta", "efectivo"] as const).map(m => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setFiltroMetodo(m)}
+                      className={`px-3 py-1 rounded-lg font-semibold transition-all ${
+                        filtroMetodo === m ? "bg-white text-[#1C3028] shadow-sm" : "text-[#5E7165] hover:text-[#1C3028]"
+                      }`}
+                    >
+                      {m === "todos" ? "Todas" : m === "tarjeta" ? "Tarjeta" : "Efectivo"}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
           {errorEnvio && (
-            <p className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3.5 py-2.5 text-xs text-[#AA524A]">
+            <p className="mb-4 rounded-xl bg-[#FCF0ED] border border-rose-500/20 px-3.5 py-2.5 text-xs text-[#AA524A]">
               {errorEnvio}
             </p>
           )}
 
           {totalTransacciones > transacciones.length && (
             <p className="mb-4 rounded-xl bg-amber-500/10 border border-amber-500/20 px-3.5 py-2.5 text-xs text-[#A66E31]">
-              Mostrando los {transacciones.length} movimientos más recientes de {totalTransacciones} este mes. Usa
-              &quot;Exportar Excel&quot; para descargar el mes completo.
+              Mostrando los {transacciones.length} movimientos más recientes de {totalTransacciones} este mes.
             </p>
           )}
 
           {/* Lista de transacciones */}
           {transaccionesFiltradas.length === 0 ? (
-            <div className="py-14 text-center text-xs text-[#7A897D]">
+            <div className="py-12 text-center text-xs text-[#7A897D]">
               {transacciones.length === 0
                 ? "Todavía no hay movimientos registrados en este mes."
                 : "No se encontraron movimientos con los filtros aplicados."}
@@ -195,31 +192,36 @@ export function TransactionsSection({
           ) : (
             <div className="space-y-2">
               {transaccionesFiltradas.slice(0, limiteVisible).map((t) => {
-                const esIngreso = signoMovimiento(t) > 0;
                 const naturaleza = naturalezaDe(t);
-                const esEfectivo = t.metodo_pago === "efectivo";
+                const esTraspaso = naturaleza === "traspaso";
+                const esIngreso = signoMovimiento(t) > 0;
+                const esAuto = naturaleza === "rendimiento" && (t.etiquetas ?? []).includes(ETIQUETA_RENDIMIENTO_AUTO);
+                const nombreCuenta = (t.cuenta_id && nombresCuentas.get(t.cuenta_id)) || (t.metodo_pago === "efectivo" ? "Efectivo" : "Tarjeta");
+                const etiquetasVisibles = (t.etiquetas ?? []).filter(e => e !== ETIQUETA_RENDIMIENTO_AUTO);
 
                 return (
                   <button
                     key={t.id}
                     type="button"
                     disabled={t.pendiente}
-                    onClick={() => {
-                      abrirEdicion(t);
-                    }}
-                    className={`group flex w-full items-center justify-between p-3 sm:p-3.5 gap-3 text-left rounded-xl bg-white border border-[#E6EBE3] hover:border-[#CBD6CA] hover:bg-white transition-all ${
+                    onClick={() => abrirEdicion(t)}
+                    className={`group flex w-full items-center justify-between p-3 sm:p-3.5 gap-3 text-left rounded-xl bg-white border border-[#E6EBE3] hover:border-[#286F50] transition-all ${
                       t.pendiente ? "opacity-50 cursor-wait" : "cursor-pointer"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
                         className={`hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
-                          esIngreso
-                            ? "bg-emerald-500/10 border-emerald-500/25 text-[#286F50]"
-                            : "bg-rose-500/10 border-rose-500/25 text-[#AA524A]"
+                          esTraspaso
+                            ? "bg-indigo-500/10 border-indigo-500/25 text-[#62688B]"
+                            : esIngreso
+                              ? "bg-emerald-500/10 border-emerald-500/25 text-[#286F50]"
+                              : "bg-rose-500/10 border-rose-500/25 text-[#AA524A]"
                         }`}
                       >
-                        {esIngreso ? (
+                        {esTraspaso ? (
+                          <ArrowRightLeft className="h-5 w-5" />
+                        ) : esIngreso ? (
                           <ArrowUpRight className="h-5 w-5" />
                         ) : (
                           <ArrowDownRight className="h-5 w-5" />
@@ -234,33 +236,38 @@ export function TransactionsSection({
                               <span className="ml-1 font-medium text-[#5E7165]">· {t.cliente.nombre}</span>
                             ) : null}
                           </p>
-                          <span
-                            className={`hidden sm:inline text-[10px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider border ${
-                              esEfectivo
-                                ? "bg-amber-500/10 text-[#A66E31] border-amber-500/20"
-                                : "bg-cyan-500/10 text-[#317D7D] border-cyan-500/20"
-                            }`}
-                          >
-                            {esEfectivo ? "Efectivo" : "Tarjeta"}
-                          </span>
+                          {esAuto && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md font-semibold bg-[#EDF5EF] text-[#286F50] border border-emerald-500/25">
+                              Automático
+                            </span>
+                          )}
+                          {naturaleza !== "egreso" && naturaleza !== "ingreso" && !esAuto && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md font-semibold bg-[#F4F7F2] text-[#5E7165] border border-[#DCE4DB]">
+                              {NOMBRES_NATURALEZA[naturaleza]}
+                            </span>
+                          )}
+                          {t.requiere_revision && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md font-semibold bg-amber-500/15 text-[#A66E31]">
+                              Por revisar
+                            </span>
+                          )}
                         </div>
                         <p className="truncate text-xs text-[#5E7165] mt-1">
                           {formatearFechaCorta(t.fecha)}
+                          {` · ${nombreCuenta}`}
                           {t.descripcion ? ` · ${t.descripcion}` : ""}
-                          {` · ${NOMBRES_NATURALEZA[naturaleza]}`}
-                          {!!t.etiquetas?.length && ` · ${t.etiquetas.join(", ")}`}
-                          {t.requiere_revision && " · Por revisar"}
+                          {!!etiquetasVisibles.length && ` · ${etiquetasVisibles.join(", ")}`}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
                       <span
-                        className={`text-sm sm:text-base font-black tabular-nums ${
-                          esIngreso ? "text-[#286F50]" : "text-[#1C3028]"
+                        className={`text-sm sm:text-base font-bold tabular-nums money-value ${
+                          esTraspaso ? "text-[#62688B]" : esIngreso ? "text-[#286F50]" : "text-[#1C3028]"
                         }`}
                       >
-                        {naturaleza === "traspaso" ? "↔ " : esIngreso ? "+" : "−"}
+                        {esTraspaso ? "↔ " : esIngreso ? "+" : "−"}
                         {formatearMonto(t.monto)}
                       </span>
                     </div>
@@ -269,11 +276,15 @@ export function TransactionsSection({
               })}
             </div>
           )}
-          {limiteVisible < transaccionesFiltradas.length && <button type="button" className="finance-action w-full mt-4" onClick={() => setLimiteVisible(n => n + 50)}>Ver 50 movimientos más</button>}
+
+          {limiteVisible < transaccionesFiltradas.length && (
+            <button type="button" className="finance-action w-full mt-4" onClick={() => setLimiteVisible(n => n + 50)}>
+              Ver 50 movimientos más
+            </button>
+          )}
         </SpotlightCard>
       </section>
 
-      {/* Modales */}
       <TransactionCaptureModal
         cuentas={cuentas}
         onGuardado={onTransaccionCambiada}

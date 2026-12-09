@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { Bot, Eraser, Loader2, Send, Sparkles, ArrowDown } from "lucide-react";
 import { nombreDelMes } from "@/lib/dates";
 import { GlowButton } from "@/components/react-bits/GlowButton";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AdvisorMarkdown } from "./advisor/advisor-markdown";
 import { MAX_CARACTERES, useAdvisorChat } from "./advisor/use-advisor-chat";
 
@@ -22,6 +24,7 @@ const SUGERENCIAS = [
 ];
 
 export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props) {
+  const [confirmarBorrar, setConfirmarBorrar] = useState(false);
   const {
     mensajes, cargando, errorCarga, texto, setTexto, enviando, borrando, finRef, textareaRef,
     enviarMensaje, ajustarAlturaTextarea, manejarSubmit, manejarTeclaTextarea,
@@ -52,7 +55,7 @@ export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props
         {mensajes.length > 0 && (
           <button
             type="button"
-            onClick={borrarConversacion}
+            onClick={() => setConfirmarBorrar(true)}
             disabled={enviando || borrando}
             title="Borrar conversación"
             aria-label="Borrar conversación"
@@ -78,7 +81,7 @@ export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props
             <button
               type="button"
               onClick={reintentarCarga}
-              className="text-xs font-bold text-[#AA524A] hover:text-rose-200 underline"
+              className="text-xs font-bold text-[#AA524A] hover:underline"
             >
               Reintentar
             </button>
@@ -175,6 +178,20 @@ export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props
           {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
         </GlowButton>
       </form>
+
+      <ConfirmDialog
+        abierto={confirmarBorrar}
+        titulo="Borrar conversación"
+        descripcion="¿Borrar el historial de esta conversación? Las notas que el asesor recuerde de ti se conservan."
+        confirmarTexto="Sí, borrar"
+        variante="danger"
+        cargando={borrando}
+        onCancelar={() => setConfirmarBorrar(false)}
+        onConfirmar={async () => {
+          await borrarConversacion();
+          setConfirmarBorrar(false);
+        }}
+      />
     </div>
   );
 }

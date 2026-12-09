@@ -8,72 +8,213 @@ import { TransactionsSection } from "@/components/transactions-section";
 import { RecurringExpenses } from "@/components/recurring-expenses";
 import { MonthInsights } from "@/components/month-insights";
 import { SpendingFocus } from "../finance/spending-focus";
+import { QuickTemplates } from "../finance/quick-templates";
+import type { ValoresInicialesMovimiento } from "../finance/transaction-form";
 import { SavingsGoalCard } from "@/components/savings-goal-card";
-import { primerDiaDelMes } from "@/lib/dates";
+import { primerDiaDelMes, rangoDelMes, hoyISOEnMexico } from "@/lib/dates";
 import type { RecurringExpensesProps } from "@/components/recurring/use-recurring-expenses";
 import type { TabId } from "@/components/dashboard-navigation";
 import type { useDashboardData } from "./use-dashboard-data";
 import { AccountsSection } from "../finance/accounts-section";
 import type { FiltrosLibro } from "@/lib/dashboard/ledger";
-import { rangoDelMes } from "@/lib/dates";
 import { formatearMonto } from "@/lib/format";
 import { calcularMargenRegistrado } from "@/lib/finance/planning";
-import { hoyISOEnMexico } from "@/lib/dates";
 
-const FinancialCharts = dynamic(() => import("../financial-charts").then(m => m.FinancialCharts), { loading: () => <p role="status" className="p-6 text-[#5E7165]">Cargando gráficas…</p> });
-const AsesorChat = dynamic(() => import("../asesor-chat").then(m => m.AsesorChat), { loading: () => <p role="status" className="p-6 text-[#5E7165]">Abriendo asesor…</p> });
+export type PlanSubTab = "analisis" | "presupuestos" | "pagos";
+
+const FinancialCharts = dynamic(() => import("../financial-charts").then(m => m.FinancialCharts), {
+  loading: () => <p role="status" className="p-6 text-[#5E7165]">Cargando gráficas…</p>,
+});
+const AsesorChat = dynamic(() => import("../asesor-chat").then(m => m.AsesorChat), {
+  loading: () => <p role="status" className="p-6 text-[#5E7165]">Abriendo asesor…</p>,
+});
 
 interface Props {
   tabActiva: TabId;
+  planSubTab: PlanSubTab;
+  onCambiarPlanSubTab: (sub: PlanSubTab) => void;
   asesorVisitado: boolean;
   data: ReturnType<typeof useDashboardData>;
   registrarGastoRecurrente: RecurringExpensesProps["onRegistrarTransaccion"];
   onCambiarTab?: (tab: TabId) => void;
   onVerDetalle?: (filtros: FiltrosLibro) => void;
+  onAbrirFormularioCon?: (valores: ValoresInicialesMovimiento) => void;
 }
 
-export function DashboardContent({ tabActiva, asesorVisitado, data, registrarGastoRecurrente, onCambiarTab, onVerDetalle }: Props) {
+export function DashboardContent({
+  tabActiva,
+  planSubTab,
+  onCambiarPlanSubTab,
+  asesorVisitado,
+  data,
+  registrarGastoRecurrente,
+  onCambiarTab,
+  onVerDetalle,
+  onAbrirFormularioCon,
+}: Props) {
   const { categorias, balance, presupuestos, gastosRecurrentes, clientes, meta, isPending, recargarDatos } = data;
   const mesISO = primerDiaDelMes(balance.actual.anio, balance.actual.mes);
   const rango = rangoDelMes(balance.actual.anio, balance.actual.mes);
-  const ultimoDia = new Date(`${rango.finExclusivo}T12:00:00Z`); ultimoDia.setUTCDate(ultimoDia.getUTCDate() - 1);
+  const ultimoDia = new Date(`${rango.finExclusivo}T12:00:00Z`);
+  ultimoDia.setUTCDate(ultimoDia.getUTCDate() - 1);
   const periodo = { desde: rango.inicio, hasta: ultimoDia.toISOString().slice(0, 10) };
-  const margen = calcularMargenRegistrado(balance.actual.saldoTotalDisponible, gastosRecurrentes, balance.actual.recurrentesCobrados, balance.actual.anio, balance.actual.mes, hoyISOEnMexico());
+  const margen = calcularMargenRegistrado(
+    balance.actual.saldoTotalDisponible,
+    gastosRecurrentes,
+    balance.actual.recurrentesCobrados,
+    balance.actual.anio,
+    balance.actual.mes,
+    hoyISOEnMexico(),
+  );
+
   return (
-      <div id="contenido" tabIndex={-1} aria-busy={isPending} className="mt-1">
-        {/* Pestaña 1: INICIO (Saldo Total + Movimientos del Mes) */}
-        {tabActiva === "inicio" && (
-          <div className="space-y-4 animate-in fade-in duration-300">
-            <BalanceResumen actual={balance.actual} onTransferenciaRealizada={recargarDatos} onVerCuentas={() => onCambiarTab?.("cuentas")} />
-            {balance.actual.finanzas?.gastosDestino && <SpendingFocus resumen={balance.actual.finanzas.gastosDestino} nombreMes={balance.actual.nombreMes} />}
-            <div className="overview-grid">
-              {margen && balance.actual.finanzas && <section className="finance-card planning-card" aria-label="Plan para el resto del mes"><h2>Tu margen para esta semana</h2><p className="planning-amount">{formatearMonto(margen.ritmo7Dias)}</p><p>Orientación para {Math.min(7, margen.diasRestantes)} días, reservando {formatearMonto(margen.comprometido)} para tus pagos pendientes.</p><button className="finance-action mt-4" onClick={() => onCambiarTab?.("presupuestos")}>Revisar presupuestos</button></section>}
-              <SavingsGoalCard meta={meta} saldoActual={balance.actual.finanzas?.ahorro ?? balance.actual.saldoTotalDisponible} onCambio={recargarDatos} />
-            </div>
-            <TransactionsSection
-              // Se llavea con el mes YA CARGADO, no con el solicitado: entre
-              // el clic y la respuesta del servidor, `anio`/`mes` ya cambiaron
-              // pero `balance` todavía es del mes anterior, así que llavear
-              // con el solicitado remontaba la lista sembrándola con los
-              // movimientos del mes viejo (parpadeo de datos equivocados).
-              key={`${balance.actual.anio}-${balance.actual.mes}`}
-              initialTransacciones={balance.actual.transacciones}
-              totalTransacciones={balance.actual.totalTransaccionesMes}
+    <div id="contenido" tabIndex={-1} aria-busy={isPending} className="mt-1">
+      {/* Pestaña 1: INICIO */}
+      {tabActiva === "inicio" && (
+        <div className="space-y-4 animate-in fade-in duration-300">
+          <BalanceResumen
+            actual={balance.actual}
+            onTransferenciaRealizada={recargarDatos}
+            onVerCuentas={() => onCambiarTab?.("cuentas")}
+          />
+
+          {balance.actual.finanzas && onAbrirFormularioCon && (
+            <QuickTemplates
               categorias={categorias}
-              clientes={clientes}
-              cuentas={balance.actual.finanzas?.cuentas}
-              onTransaccionCambiada={recargarDatos}
+              cuentas={balance.actual.finanzas.cuentas}
+              transacciones={balance.actual.transacciones}
+              onAbrirFormulario={onAbrirFormularioCon}
+              onGuardado={recargarDatos}
             />
+          )}
+
+          {balance.actual.finanzas?.gastosDestino && (
+            <SpendingFocus resumen={balance.actual.finanzas.gastosDestino} nombreMes={balance.actual.nombreMes} />
+          )}
+
+          <TransactionsSection
+            key={`${balance.actual.anio}-${balance.actual.mes}`}
+            initialTransacciones={balance.actual.transacciones}
+            totalTransacciones={balance.actual.totalTransaccionesMes}
+            categorias={categorias}
+            clientes={clientes}
+            cuentas={balance.actual.finanzas?.cuentas}
+            onTransaccionCambiada={recargarDatos}
+            onAbrirHistorial={() => onVerDetalle?.({})}
+          />
+        </div>
+      )}
+
+      {/* Pestaña 2: CUENTAS Y RENDIMIENTOS */}
+      {tabActiva === "cuentas" && balance.actual.finanzas && (
+        <AccountsSection
+          finanzas={balance.actual.finanzas}
+          transferencias={balance.actual.transferencias}
+          onCambio={recargarDatos}
+        >
+          <SavingsGoalCard
+            meta={meta}
+            saldoActual={balance.actual.finanzas.ahorro}
+            cuentas={balance.actual.finanzas.cuentas}
+            onCambio={recargarDatos}
+          />
+        </AccountsSection>
+      )}
+
+      {/* Pestaña 3: PLAN Y ANÁLISIS (Análisis + Presupuestos + Pagos fijos) */}
+      {tabActiva === "plan" && (
+        <div className="space-y-4 animate-in fade-in duration-300">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="segmented-control w-full sm:w-auto" role="tablist" aria-label="Vistas de plan y análisis">
+              {([
+                ["analisis", "Análisis"],
+                ["presupuestos", "Presupuestos"],
+                ["pagos", "Pagos fijos"],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={planSubTab === id}
+                  onClick={() => onCambiarPlanSubTab(id)}
+                  className="flex-1 sm:flex-initial"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-        )}
 
-        {tabActiva === "cuentas" && balance.actual.finanzas && <AccountsSection finanzas={balance.actual.finanzas} transferencias={balance.actual.transferencias} onCambio={recargarDatos} />}
+          {planSubTab === "analisis" && (
+            <div className="space-y-4">
+              <MonthInsights actual={balance.actual} />
+              <FinancialCharts
+                egresosPorCategoria={balance.actual.egresosPorCategoria}
+                ingresosTotales={balance.actual.ingresos}
+                egresosTotales={balance.actual.finanzas?.consumo ?? balance.actual.egresos}
+                tendencia6Meses={balance.actual.finanzas?.tendencia6Meses}
+                comparativa={balance.actual.finanzas?.comparativaMesAnterior}
+                onVerCategoria={id => onVerDetalle?.({ ...periodo, categoriaId: id })}
+              />
+              <AnalyticsSummary
+                egresosFijos={balance.actual.egresosFijos}
+                egresosVariables={balance.actual.egresosVariables}
+                egresosPorCategoria={balance.actual.egresosPorCategoria}
+                totalEgresos={balance.actual.finanzas?.consumo ?? balance.actual.egresos}
+                ingresosPorCliente={balance.actual.ingresosPorCliente}
+                anio={balance.actual.anio}
+                mes={balance.actual.mes}
+                onVerCategoria={id => onVerDetalle?.({ ...periodo, categoriaId: id })}
+                onVerCliente={nombre => onVerDetalle?.({ ...periodo, busqueda: nombre, tipo: "ingreso" })}
+              />
+              {balance.actual.finanzas && (
+                <section className="finance-card p-5">
+                  <p className="eyebrow">DESDE QUE EMPEZASTE A REGISTRAR</p>
+                  <h3 className="text-3xl font-bold mt-2 money-value">
+                    {formatearMonto(balance.actual.finanzas.historicoIngresos.total)}
+                  </h3>
+                  <p className="text-xs text-[#5E7165] mt-2">
+                    Ingresos históricos hasta el cierre del periodo: trabajo{" "}
+                    <span className="money-value">{formatearMonto(balance.actual.finanzas.historicoIngresos.trabajo)}</span>, apoyos{" "}
+                    <span className="money-value">{formatearMonto(balance.actual.finanzas.historicoIngresos.apoyos)}</span> y rendimientos{" "}
+                    <span className="money-value">{formatearMonto(balance.actual.finanzas.historicoIngresos.rendimientos)}</span>.
+                    Préstamos, reembolsos y ajustes se muestran aparte.
+                  </p>
+                  <button
+                    type="button"
+                    className="finance-action mt-3"
+                    onClick={() => onVerDetalle?.({ tipo: "ingreso", hasta: periodo.hasta })}
+                  >
+                    Ver movimientos de ingresos
+                  </button>
+                </section>
+              )}
+            </div>
+          )}
 
-        {/* Pestaña 2: SUSCRIPCIONES (Gastos Recurrentes + Cobro en 1 clic) */}
-        {tabActiva === "suscripciones" && (
-          <div className="space-y-4 animate-in fade-in duration-300">
+          {planSubTab === "presupuestos" && (
+            <div className="space-y-4">
+              <PresupuestosProgreso items={presupuestos} mesISO={mesISO} onPresupuestosGuardados={recargarDatos} />
+              {margen && balance.actual.finanzas && (
+                <section className="finance-card planning-card" aria-label="Plan para el resto del mes">
+                  <h2>Tu margen para esta semana</h2>
+                  <p className="planning-amount money-value">{formatearMonto(margen.ritmo7Dias)}</p>
+                  <p>
+                    Orientación para {Math.min(7, margen.diasRestantes)} días, reservando{" "}
+                    <span className="money-value">{formatearMonto(margen.comprometido)}</span> para tus pagos pendientes.
+                  </p>
+                  <button type="button" className="finance-action mt-4" onClick={() => onCambiarPlanSubTab("pagos")}>
+                    Ver pagos pendientes
+                  </button>
+                </section>
+              )}
+            </div>
+          )}
+
+          {planSubTab === "pagos" && (
             <RecurringExpenses
               categorias={categorias}
+              cuentas={balance.actual.finanzas?.cuentas}
               initialGastosRecurrentes={gastosRecurrentes}
               recurrentesCobrados={balance.actual.recurrentesCobrados}
               anio={balance.actual.anio}
@@ -81,50 +222,21 @@ export function DashboardContent({ tabActiva, asesorVisitado, data, registrarGas
               onRegistrarTransaccion={registrarGastoRecurrente}
               onListaCambiada={recargarDatos}
             />
-          </div>
-        )}
+          )}
+        </div>
+      )}
 
-        {/* Pestaña 3: ESTADÍSTICAS (Métricas + Gráficas de Dona y Flujo) */}
-        {tabActiva === "estadisticas" && (
-          <div className="space-y-4 animate-in fade-in duration-300">
-            <MonthInsights actual={balance.actual} />
-            {balance.actual.finanzas && <section className="finance-card p-5"><p className="eyebrow">DESDE QUE EMPEZASTE A REGISTRAR</p><h3 className="text-3xl font-bold mt-2">{formatearMonto(balance.actual.finanzas.historicoIngresos.total)}</h3><p className="text-xs text-[#5E7165] mt-2">Ingresos históricos hasta el cierre del periodo: trabajo {formatearMonto(balance.actual.finanzas.historicoIngresos.trabajo)}, apoyos {formatearMonto(balance.actual.finanzas.historicoIngresos.apoyos)} y rendimientos {formatearMonto(balance.actual.finanzas.historicoIngresos.rendimientos)}. Préstamos, reembolsos y ajustes se muestran aparte.</p><button className="finance-action mt-3" onClick={() => onVerDetalle?.({ tipo: "ingreso", hasta: periodo.hasta })}>Ver movimientos de ingresos</button></section>}
-            <AnalyticsSummary
-              egresosFijos={balance.actual.egresosFijos}
-              egresosVariables={balance.actual.egresosVariables}
-              egresosPorCategoria={balance.actual.egresosPorCategoria}
-              totalEgresos={balance.actual.finanzas?.consumo ?? balance.actual.egresos}
-              ingresosPorCliente={balance.actual.ingresosPorCliente}
-              anio={balance.actual.anio}
-              mes={balance.actual.mes}
-              onVerCategoria={id => onVerDetalle?.({ ...periodo, categoriaId: id })}
-              onVerCliente={nombre => onVerDetalle?.({ ...periodo, busqueda: nombre, tipo: "ingreso" })}
-            />
-            <FinancialCharts
-              egresosPorCategoria={balance.actual.egresosPorCategoria}
-              ingresosTotales={balance.actual.ingresos}
-              egresosTotales={balance.actual.finanzas?.consumo ?? balance.actual.egresos}
-              onVerCategoria={id => onVerDetalle?.({ ...periodo, categoriaId: id })}
-            />
-          </div>
-        )}
-
-        {/* Pestaña 4: PRESUPUESTOS (Barras de Salud Financiera y Límites) */}
-        {tabActiva === "presupuestos" && (
-          <div className="space-y-4 animate-in fade-in duration-300">
-            <PresupuestosProgreso items={presupuestos} mesISO={mesISO} onPresupuestosGuardados={recargarDatos} />
-          </div>
-        )}
-
-        {/* Pestaña 5: ASESOR — se monta la primera vez que se abre y se queda
-            vivo (hidden) para no perder el borrador, el "pensando…" ni recargar
-            el historial cada vez que se cambia de pestaña. */}
-        {asesorVisitado && (
-          <div className={tabActiva === "asesor" ? "advisor-host" : "hidden"}>
-            <AsesorChat activo={tabActiva === "asesor"} anio={balance.actual.anio} mes={balance.actual.mes} onDatosCambiados={recargarDatos} />
-          </div>
-        )}
-      </div>
-
+      {/* Pestaña 4: ASESOR */}
+      {asesorVisitado && (
+        <div className={tabActiva === "asesor" ? "advisor-host" : "hidden"}>
+          <AsesorChat
+            activo={tabActiva === "asesor"}
+            anio={balance.actual.anio}
+            mes={balance.actual.mes}
+            onDatosCambiados={recargarDatos}
+          />
+        </div>
+      )}
+    </div>
   );
 }

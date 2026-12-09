@@ -13,7 +13,7 @@ export function BudgetProgressBar({ categoria, presupuesto, gastado }: Presupues
           <span className="text-xs sm:text-sm font-semibold text-[#475C50]">{categoria.nombre}</span>
         </div>
         <div className="text-right">
-          <span className="text-xs sm:text-sm font-bold tabular-nums text-[#263D33]">{formatearMonto(gastado)}</span>
+          <span className="text-xs sm:text-sm font-bold tabular-nums text-[#263D33] money-value">{formatearMonto(gastado)}</span>
           <p className="text-[10px] text-[#7A897D]">Sin límite fijado</p>
         </div>
       </div>
@@ -49,10 +49,10 @@ export function BudgetProgressBar({ categoria, presupuesto, gastado }: Presupues
         </div>
 
         <div className="text-right">
-          <span className={`text-xs sm:text-sm font-black tabular-nums ${excedido ? "text-[#AA524A]" : "text-[#1C3028]"}`}>
+          <span className={`text-xs sm:text-sm font-black tabular-nums money-value ${excedido ? "text-[#AA524A]" : "text-[#1C3028]"}`}>
             {formatearMonto(gastado)}{" "}
           </span>
-          <span className="text-[11px] text-[#7A897D] font-medium">/ {formatearMonto(presupuesto.monto_limite)}</span>
+          <span className="text-[11px] text-[#7A897D] font-medium money-value">/ {formatearMonto(presupuesto.monto_limite)}</span>
         </div>
       </div>
 
@@ -81,11 +81,11 @@ export function BudgetProgressBar({ categoria, presupuesto, gastado }: Presupues
       <div className="flex items-center justify-between text-[11px] text-[#5E7165]">
         <span className="font-semibold">{porcentaje}% del límite</span>
         {excedido ? (
-          <span className="font-bold text-[#AA524A]">¡Excedido por {formatearMonto(gastado - presupuesto.monto_limite)}!</span>
+          <span className="font-bold text-[#AA524A]">¡Excedido por <span className="money-value">{formatearMonto(gastado - presupuesto.monto_limite)}</span>!</span>
         ) : cercaDelLimite ? (
-          <span className="font-bold text-[#A66E31]">Cerca del límite ({formatearMonto(presupuesto.monto_limite - gastado)} rest.)</span>
+          <span className="font-bold text-[#A66E31]">Cerca del límite (<span className="money-value">{formatearMonto(presupuesto.monto_limite - gastado)}</span> rest.)</span>
         ) : (
-          <span className="text-[#475C50] font-medium">Disponible: {formatearMonto(presupuesto.monto_limite - gastado)}</span>
+          <span className="text-[#475C50] font-medium">Disponible: <span className="money-value">{formatearMonto(presupuesto.monto_limite - gastado)}</span></span>
         )}
       </div>
     </div>

@@ -49,7 +49,7 @@ function DesgloseMetodo({
         <span className="flex items-center gap-1.5 text-[#5E7165] font-medium truncate">
           {icono} {etiqueta}:
         </span>
-        <span className="font-bold tabular-nums text-[#263D33]">{formatearMonto(desglose.saldo)}</span>
+        <span className="font-bold tabular-nums text-[#263D33] money-value">{formatearMonto(desglose.saldo)}</span>
       </div>
       <p className="text-[10px] text-[#7A897D] leading-tight">
         Arrastre {formatearMonto(arrastre)}
@@ -134,7 +134,7 @@ function LegacyBalanceResumen({ actual, onTransferenciaRealizada }: Props) {
               <ArrowDownRight className="h-4 w-4 text-rose-500 shrink-0" />
               <span className="truncate">Egresos del Mes</span>
             </div>
-            <p className="mt-1.5 text-lg sm:text-2xl font-black tabular-nums text-[#1C3028] truncate">
+            <p className="mt-1.5 text-lg sm:text-2xl font-black tabular-nums text-[#1C3028] truncate money-value">
               <AnimatedNumber value={actual.egresos} />
             </p>
           </div>
@@ -145,7 +145,7 @@ function LegacyBalanceResumen({ actual, onTransferenciaRealizada }: Props) {
               <ArrowUpRight className="h-4 w-4 text-[#286F50] shrink-0" />
               <span className="truncate">Ingresos del Mes</span>
             </div>
-            <p className="mt-1.5 text-lg sm:text-2xl font-black tabular-nums text-[#1C3028] truncate">
+            <p className="mt-1.5 text-lg sm:text-2xl font-black tabular-nums text-[#1C3028] truncate money-value">
               <AnimatedNumber value={actual.ingresos} />
             </p>
           </div>
@@ -228,7 +228,7 @@ function LegacyBalanceResumen({ actual, onTransferenciaRealizada }: Props) {
                 <button
                   type="button"
                   onClick={cancelarEdicionTransferencia}
-                  className="font-semibold underline underline-offset-2 hover:text-indigo-200 shrink-0"
+                  className="font-semibold underline underline-offset-2 hover:text-[#1C3028] shrink-0"
                 >
                   Cancelar edición
                 </button>

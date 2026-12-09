@@ -31,7 +31,22 @@ export async function exigirCuenta(id: string): Promise<CuentaFinanciera> {
   return normalizarCuenta(data as CuentaFinanciera);
 }
 
-export async function guardarCuenta(input: { id?: string; nombre: string; tipo: CuentaFinanciera["tipo"]; banco?: string | null; remunerada?: boolean; rendimiento_desde?: string | null; tasa_anual?: number; retencion_anual?: number; plan?: string | null }) {
+export async function guardarCuenta(input: {
+  id?: string;
+  nombre: string;
+  tipo: CuentaFinanciera["tipo"];
+  banco?: string | null;
+  remunerada?: boolean;
+  rendimiento_desde?: string | null;
+  rendimiento_automatico?: boolean;
+  tasa_anual?: number;
+  tasa_excedente?: number;
+  tasa_superior?: number;
+  retencion_anual?: number;
+  limite_preferente?: number;
+  limite_segundo_tramo?: number;
+  plan?: string | null;
+}) {
   const db = await createClient(); const user = await exigirUsuario(db);
   const nombre = input.nombre.trim();
   if (!nombre || nombre.length > 80) throw new Error("Usa un nombre de hasta 80 caracteres.");
@@ -46,26 +61,79 @@ export async function guardarCuenta(input: { id?: string; nombre: string; tipo: 
   const referencia = grupoRendimiento ? todas.find(c => c.grupo_rendimiento === grupoRendimiento && !c.archivada) : null;
   const tasaCompartida = !existente && referencia ? referencia.tasa_anual : tasa;
   const retencionCompartida = !existente && referencia ? referencia.retencion_anual : impuesto;
+  const tasaExcedente = input.tasa_excedente !== undefined
+    ? Number(input.tasa_excedente)
+    : existente
+      ? (esRevolut ? existente.tasa_excedente : tasaCompartida)
+      : (referencia?.tasa_excedente ?? (esRevolut ? 7 : tasaCompartida));
+  const tasaSuperior = input.tasa_superior !== undefined
+    ? Number(input.tasa_superior)
+    : existente
+      ? (esRevolut ? existente.tasa_superior : tasaCompartida)
+      : (referencia?.tasa_superior ?? (esRevolut ? 4.5 : tasaCompartida));
+  const limitePreferente = input.limite_preferente !== undefined
+    ? Number(input.limite_preferente)
+    : (referencia?.limite_preferente ?? 25000);
+  const limiteSegundoTramo = input.limite_segundo_tramo !== undefined
+    ? Number(input.limite_segundo_tramo)
+    : (referencia?.limite_segundo_tramo ?? 1000000);
+  if (![tasaExcedente, tasaSuperior].every(n => Number.isFinite(n) && n >= 0 && n <= 100)) {
+    throw new Error("Las tasas por tramo deben estar entre 0 y 100%.");
+  }
+  if (!Number.isFinite(limitePreferente) || limitePreferente < 0 || !Number.isFinite(limiteSegundoTramo) || limiteSegundoTramo < limitePreferente) {
+    throw new Error("Los límites por tramo no son válidos.");
+  }
   const payload = {
     nombre, tipo: input.tipo, banco: input.banco?.trim() || null,
     metodo_pago: input.tipo === "efectivo" ? "efectivo" : "tarjeta",
     excluida_disponible: input.tipo === "ahorro" || input.tipo === "reserva",
     grupo_rendimiento: grupoRendimiento,
     rendimiento_desde: input.remunerada ? input.rendimiento_desde : null,
+    rendimiento_automatico: input.remunerada ? (input.rendimiento_automatico ?? existente?.rendimiento_automatico ?? true) : false,
     tasa_anual: input.remunerada ? tasaCompartida : 0, retencion_anual: input.remunerada ? retencionCompartida : 0,
-    tasa_excedente: referencia?.tasa_excedente ?? (esRevolut ? 7 : tasaCompartida),
-    tasa_superior: referencia?.tasa_superior ?? (esRevolut ? 4.5 : tasaCompartida),
-    limite_preferente: referencia?.limite_preferente ?? 25000,
-    limite_segundo_tramo: referencia?.limite_segundo_tramo ?? 1000000,
+    tasa_excedente: input.remunerada ? tasaExcedente : 0,
+    tasa_superior: input.remunerada ? tasaSuperior : 0,
+    limite_preferente: limitePreferente,
+    limite_segundo_tramo: limiteSegundoTramo,
     plan: input.plan || referencia?.plan || null,
   };
   if (input.remunerada && !payload.rendimiento_desde) throw new Error("Indica desde cuándo genera rendimientos.");
   const id = existente?.id || crypto.randomUUID();
   const cambios: { antes: CuentaFinanciera | null; despues: Record<string, unknown> }[] = [{ antes: existente, despues: { ...payload, id, user_id: user.id, ...(existente ? {} : { codigo: `cuenta-${id}` }) } }];
-  for (const hermana of todas.filter(c => grupoRendimiento && c.grupo_rendimiento === grupoRendimiento && c.id !== id)) cambios.push({ antes: hermana, despues: { id: hermana.id, user_id: user.id, tasa_anual: payload.tasa_anual, tasa_excedente: payload.tasa_excedente, tasa_superior: payload.tasa_superior, retencion_anual: payload.retencion_anual, plan: payload.plan } });
+  for (const hermana of todas.filter(c => grupoRendimiento && c.grupo_rendimiento === grupoRendimiento && c.id !== id)) {
+    cambios.push({
+      antes: hermana,
+      despues: {
+        id: hermana.id, user_id: user.id,
+        tasa_anual: payload.tasa_anual, tasa_excedente: payload.tasa_excedente,
+        tasa_superior: payload.tasa_superior, retencion_anual: payload.retencion_anual,
+        limite_preferente: payload.limite_preferente, limite_segundo_tramo: payload.limite_segundo_tramo,
+        plan: payload.plan,
+      },
+    });
+  }
   cambios.sort((a, b) => String(a.despues.id).localeCompare(String(b.despues.id)));
   const r = await db.rpc("aplicar_plan_financiero", { p_plan: { cuentas_financieras: cambios }, p_lote: crypto.randomUUID(), p_nombre: "Actualizar cuentas y tasas" });
   if (r.error) throw new Error(r.error.message);
+  revalidatePath("/dashboard");
+}
+
+export async function alternarRendimientoAutomatico(cuentaId: string, activo: boolean) {
+  const cuenta = await exigirCuenta(cuentaId);
+  if (!cuenta.grupo_rendimiento) throw new Error("Esta cuenta no tiene rendimientos configurados.");
+  const db = await createClient();
+  const user = await exigirUsuario(db);
+  const { error } = await db
+    .from("cuentas_financieras")
+    .update({ rendimiento_automatico: Boolean(activo) })
+    .eq("id", cuenta.id)
+    .eq("user_id", user.id);
+  if (error) {
+    if (error.code === "42703" || /rendimiento_automatico/i.test(error.message)) {
+      throw new Error("Falta ejecutar la migración de rendimientos automáticos en Supabase.");
+    }
+    throw new Error(error.message);
+  }
   revalidatePath("/dashboard");
 }
 

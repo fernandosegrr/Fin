@@ -1,8 +1,19 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { ArrowRightLeft, Check, Landmark, Loader2, Plus, TrendingUp, X } from "lucide-react";
-import { ajustarSaldoCuenta, actualizarTransferencia, crearTransferencia, eliminarTransferencia, guardarCuenta, registrarRendimiento, restaurarTransferencia } from "@/app/dashboard/actions";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowRightLeft, Check, ChevronDown, Landmark, Loader2, Plus, RefreshCw, Sparkles, TrendingUp, X } from "lucide-react";
+import {
+  ajustarSaldoCuenta,
+  actualizarTransferencia,
+  alternarRendimientoAutomatico,
+  crearTransferencia,
+  eliminarTransferencia,
+  guardarCuenta,
+  registrarRendimiento,
+  restaurarTransferencia,
+  sincronizarRendimientos,
+} from "@/app/dashboard/actions";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatearMonto, parsearMonto } from "@/lib/format";
 import { hoyISOEnMexico } from "@/lib/dates";
 import { proyectarRendimientos } from "@/lib/finance/returns";
@@ -15,58 +26,351 @@ type Modo = "traspaso" | "rendimiento" | "ajuste" | "cuenta";
 const campo = "w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-3 py-2.5 text-sm focus:border-[#286F50] focus:outline-none";
 type Avisar = (mensaje?: { texto: string; tipo?: "success" | "error" | "info" }) => void;
 
-export function AccountsSection({ finanzas: f, transferencias, onCambio }: { finanzas: ResumenFinanciero; transferencias: Transferencia[]; onCambio: Avisar }) {
+export function AccountsSection({
+  finanzas: f,
+  transferencias,
+  onCambio,
+  children,
+}: {
+  finanzas: ResumenFinanciero;
+  transferencias: Transferencia[];
+  onCambio: Avisar;
+  children?: ReactNode;
+}) {
   const [modo, setModo] = useState<Modo | null>(null);
   const [editando, setEditando] = useState<Transferencia | CuentaConSaldo | null>(null);
+  const [traspasoABorrar, setTraspasoABorrar] = useState<Transferencia | null>(null);
   const [borrando, setBorrando] = useState(false);
   const [eliminada, setEliminada] = useState<string | null>(null);
-  const cuentas = f.cuentas.filter(c => !c.archivada).sort((a, b) => ({ principal: 0, ahorro: 1, efectivo: 2, reserva: 3 }[a.tipo] - { principal: 0, ahorro: 1, efectivo: 2, reserva: 3 }[b.tipo]));
+  const [sincronizando, setSincronizando] = useState(false);
+  const [alternandoId, setAlternandoId] = useState<string | null>(null);
+
+  const cuentas = f.cuentas
+    .filter(c => !c.archivada)
+    .sort((a, b) => ({ principal: 0, ahorro: 1, efectivo: 2, reserva: 3 }[a.tipo] - { principal: 0, ahorro: 1, efectivo: 2, reserva: 3 }[b.tipo]));
+
   const hoy = hoyISOEnMexico();
-  const bases = useMemo(() => f.cuentas.map(c => ({ ...c, saldo: f.estimacionRendimientos?.cuentas.find(e => e.cuentaId === c.id)?.saldoProyectado ?? c.saldo })), [f.cuentas, f.estimacionRendimientos]);
+  const bases = useMemo(
+    () => f.cuentas.map(c => ({ ...c, saldo: f.estimacionRendimientos?.cuentas.find(e => e.cuentaId === c.id)?.saldoProyectado ?? c.saldo })),
+    [f.cuentas, f.estimacionRendimientos],
+  );
   const manana = useMemo(() => proyectarRendimientos(bases, 1, hoy), [bases, hoy]);
   const mes = useMemo(() => proyectarRendimientos(bases, 30, hoy), [bases, hoy]);
   const nombres = new Map(f.cuentas.map(c => [c.id, c.nombre]));
-  function abrir(m: Modo, item: typeof editando = null) { setEditando(item); setModo(m); }
-  async function borrar(t: Transferencia) {
-    if (!confirm("¿Quitar este traspaso del historial? Podrás deshacerlo.")) return;
-    setBorrando(true);
-    try { await eliminarTransferencia(t.id); setEliminada(t.id); onCambio({ texto: "Traspaso quitado. Puedes deshacerlo aquí." }); }
-    catch (e) { onCambio({ texto: e instanceof Error ? e.message : "No se pudo quitar.", tipo: "error" }); }
-    finally { setBorrando(false); }
+
+  const cuentasRemuneradas = cuentas.filter(c => Boolean(c.grupo_rendimiento && c.rendimiento_desde));
+  const totalGanadoMes = Math.round(cuentasRemuneradas.reduce((s, c) => s + c.rendimientosMes, 0) * 100) / 100;
+  const estimado30Dias = Math.round(mes.reduce((s, p) => s + p.neto, 0) * 100) / 100;
+  const algunaAutoActiva = cuentasRemuneradas.some(c => c.rendimiento_automatico !== false);
+  const saldoTotalRemunerado = cuentasRemuneradas.reduce((s, c) => s + Math.max(0, c.saldo), 0);
+  const tasaEfectivaPromedio = saldoTotalRemunerado > 0
+    ? manana.reduce((s, p) => s + p.tasaPonderada * Math.max(0, p.saldo), 0) / Math.max(1, manana.reduce((s, p) => s + Math.max(0, p.saldo), 0))
+    : (manana[0]?.tasaPonderada ?? 0);
+
+  function abrir(m: Modo, item: typeof editando = null) {
+    setEditando(item);
+    setModo(m);
   }
-  return <section id="cuentas-rendimientos" className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">{cuentas.length} cuentas registradas</h2></div><button onClick={() => abrir("cuenta")} className="finance-action"><Plus size={15} /> Nueva cuenta</button></div>
-    <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">{cuentas.map(c => {
-      const dia = manana.find(p => p.cuentaId === c.id); const treinta = mes.find(p => p.cuentaId === c.id);
-      const acumulado = f.estimacionRendimientos?.cuentas.find(p => p.cuentaId === c.id);
-      return <article key={c.id} className="finance-card p-5">
-        <div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold text-[#5E7165]">{c.banco || (c.tipo === "efectivo" ? "Dinero físico" : "Cuenta propia")}</p><Landmark size={17} className="text-[#286F50]" /></div>
-        <h4 className="font-bold mt-2">{c.nombre}</h4><p className="text-3xl font-bold tabular-nums mt-3">{formatearMonto(c.saldo)}</p><p className="text-[10px] text-[#7A897D] mb-3">Saldo registrado</p>
-        <p className="text-xs text-[#5E7165]">{c.excluida_disponible ? "Separado del disponible para gastar" : "Incluido en tu disponible"}</p>
-        {dia && <div className="account-returns">
-          <p><span>Ganado este mes · neto</span><strong>{formatearMonto(c.rendimientosMes)}</strong></p>
-          <p><span>Próximo día · estimado</span><strong className="text-[#286F50]">+{formatearMonto(dia.neto)}</strong></p>
-          <details><summary>Detalle de rendimientos</summary>
-            {acumulado && <><p><span>Saldo con interés estimado</span><strong>{formatearMonto(acumulado.saldoProyectado)}</strong></p><small>Pendiente de confirmar: {formatearMonto(acumulado.neto)} netos al {f.estimacionRendimientos!.hasta}.</small></>}
-            <p><span>Tasa anual ponderada</span><strong>{dia.tasaPonderada.toFixed(2)}%</strong></p>
-            <p><span>30 días · estimado neto</span><strong>+{formatearMonto(treinta?.neto ?? 0)}</strong></p>
-            <small>Estimación con tasas constantes y antes de comisiones del plan. El último abono real o conciliación reinicia el interés pendiente.</small>
-          </details>
-        </div>}
-        <div className="mt-4 flex flex-wrap gap-2"><button className="finance-action !py-1.5" onClick={() => abrir("cuenta", c)}>Editar</button><button className="finance-action !py-1.5" onClick={() => abrir("ajuste", c)}>Conciliar saldo</button>{c.grupo_rendimiento && <button className="finance-action !py-1.5" onClick={() => abrir("rendimiento", c)}>Registrar interés</button>}</div>
-      </article>;
-    })}</div>
-    <div className="finance-card p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-bold flex gap-2 items-center"><ArrowRightLeft size={17} /> Mover dinero entre tus cuentas</h4><p className="text-xs text-[#5E7165] mt-1">Aportar o retirar ahorro no cambia el dinero total que tienes.</p></div><button className="finance-action" onClick={() => abrir("traspaso")}>Registrar traspaso</button></div>
-      {eliminada && <div role="status" className="mt-3 text-xs text-[#286F50]">Traspaso quitado. <button className="underline font-semibold" disabled={borrando} onClick={async () => { setBorrando(true); try { await restaurarTransferencia(eliminada); setEliminada(null); onCambio({ texto: "Traspaso restaurado." }); } catch (e) { onCambio({ texto: e instanceof Error ? e.message : "No se pudo restaurar.", tipo: "error" }); } finally { setBorrando(false); } }}>Deshacer</button></div>}
-      {!!transferencias.length && <div className="mt-4 divide-y divide-[#DCE4DB]">{transferencias.map(t => <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs" key={t.id}><div><p className="font-semibold">{nombres.get(t.cuenta_origen_id || "") || t.origen} → {nombres.get(t.cuenta_destino_id || "") || t.destino}</p><p className="text-[#5E7165] mt-1">{t.fecha}{t.descripcion ? ` · ${t.descripcion}` : ""}</p></div><div className="flex items-center gap-3"><strong>{formatearMonto(t.monto)}</strong><button className="underline" onClick={() => abrir("traspaso", t)}>Editar</button><button disabled={borrando} className="text-[#AA524A] underline" onClick={() => borrar(t)}>Quitar</button></div></div>)}</div>}
-    </div>
-    {manana.length > 1 && <p className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-4 text-xs leading-relaxed text-[#5E7165]"><TrendingUp size={15} className="inline mr-1.5" />Los apartados del mismo producto comparten los límites de tasa. Sus intereses y retenciones se calculan por separado y las fracciones de centavo se acumulan. El saldo confirmado cambia al registrar el pago real.</p>}
-    <ChangeHistory onCambio={onCambio} />
-    {modo && <AccountOperation key={`${modo}-${editando?.id || "nuevo"}`} modo={modo} item={editando} cuentas={cuentas} onCerrar={() => setModo(null)} onCambio={onCambio} />}
-  </section>;
+
+  async function confirmarBorrarTraspaso() {
+    if (!traspasoABorrar) return;
+    setBorrando(true);
+    try {
+      await eliminarTransferencia(traspasoABorrar.id);
+      setEliminada(traspasoABorrar.id);
+      setTraspasoABorrar(null);
+      onCambio({ texto: "Traspaso quitado. Puedes deshacerlo aquí.", tipo: "info" });
+    } catch (e) {
+      onCambio({ texto: e instanceof Error ? e.message : "No se pudo quitar.", tipo: "error" });
+    } finally {
+      setBorrando(false);
+    }
+  }
+
+  async function manejarSyncRendimientos() {
+    if (sincronizando) return;
+    setSincronizando(true);
+    try {
+      const res = await sincronizarRendimientos();
+      if (res.acreditados > 0) {
+        onCambio({
+          texto: `Se acreditaron ${res.acreditados} rendimiento(s) automático(s): +${formatearMonto(res.montoNeto)}`,
+          tipo: "success",
+        });
+      } else {
+        onCambio({
+          texto: "Tus rendimientos automáticos están al día.",
+          tipo: "info",
+        });
+      }
+    } catch (e) {
+      onCambio({ texto: e instanceof Error ? e.message : "No se pudieron sincronizar los rendimientos.", tipo: "error" });
+    } finally {
+      setSincronizando(false);
+    }
+  }
+
+  async function manejarAlternarAuto(c: CuentaConSaldo) {
+    if (alternandoId) return;
+    const siguiente = c.rendimiento_automatico === false;
+    setAlternandoId(c.id);
+    try {
+      await alternarRendimientoAutomatico(c.id, siguiente);
+      onCambio({
+        texto: siguiente
+          ? `Rendimientos automáticos activados en ${c.nombre}.`
+          : `Rendimientos automáticos pausados en ${c.nombre}.`,
+        tipo: "success",
+      });
+    } catch (e) {
+      onCambio({ texto: e instanceof Error ? e.message : "No se pudo cambiar el ajuste.", tipo: "error" });
+    } finally {
+      setAlternandoId(null);
+    }
+  }
+
+  return (
+    <section id="cuentas-rendimientos" className="space-y-5">
+      {/* Centro de Rendimientos Automáticos */}
+      {cuentasRemuneradas.length > 0 && (
+        <div className="finance-card p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EDF5EF] border border-[#DCE4DB] text-[#286F50]">
+                <Sparkles size={18} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base font-bold text-[#1C3028]">Rendimientos automáticos</h2>
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    algunaAutoActiva
+                      ? "bg-[#EDF5EF] text-[#286F50] border border-emerald-500/25"
+                      : "bg-[#F4F7F2] text-[#5E7165] border border-[#DCE4DB]"
+                  }`}>
+                    {algunaAutoActiva ? "Activos diariamente" : "Pausados"}
+                  </span>
+                </div>
+                <p className="text-xs text-[#5E7165] mt-1">
+                  Se acreditan cada día cerrado con cálculo 360/365 e ISR. Si difiere por centavos con tu banco, concilia tu saldo en 1 clic.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={sincronizando}
+              onClick={manejarSyncRendimientos}
+              className="finance-action shrink-0"
+            >
+              {sincronizando ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+              {sincronizando ? "Sincronizando…" : "Sincronizar ahora"}
+            </button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-3 gap-2.5 sm:gap-4 pt-4 border-t border-[#DCE4DB]">
+            <div>
+              <p className="text-[11px] text-[#5E7165]">Ganado este mes</p>
+              <p className="text-lg sm:text-xl font-bold text-[#286F50] tabular-nums money-value mt-0.5">
+                +{formatearMonto(totalGanadoMes)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-[#5E7165]">Tasa ponderada</p>
+              <p className="text-lg sm:text-xl font-bold text-[#1C3028] tabular-nums mt-0.5">
+                {tasaEfectivaPromedio.toFixed(2)}%
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-[#5E7165]">Próximos 30 días</p>
+              <p className="text-lg sm:text-xl font-bold text-[#1C3028] tabular-nums money-value mt-0.5">
+                +{formatearMonto(estimado30Dias)}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">{cuentas.length} cuentas registradas</h2>
+        </div>
+        <button type="button" onClick={() => abrir("cuenta")} className="finance-action">
+          <Plus size={15} /> Nueva cuenta
+        </button>
+      </div>
+
+      <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {cuentas.map(c => {
+          const dia = manana.find(p => p.cuentaId === c.id);
+          const treinta = mes.find(p => p.cuentaId === c.id);
+          const autoActivo = c.rendimiento_automatico !== false;
+          const esRemunerada = Boolean(c.grupo_rendimiento && c.rendimiento_desde);
+
+          return (
+            <article key={c.id} className="finance-card p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#5E7165]">
+                  {c.banco || (c.tipo === "efectivo" ? "Dinero físico" : "Cuenta propia")}
+                </p>
+                <Landmark size={17} className="text-[#286F50]" />
+              </div>
+
+              <h4 className="font-bold mt-2 text-[#1C3028]">{c.nombre}</h4>
+              <p className="text-3xl font-bold tabular-nums mt-3 money-value">{formatearMonto(c.saldo)}</p>
+              <p className="text-[11px] text-[#7A897D] mb-2">Saldo confirmado</p>
+              <p className="text-xs text-[#5E7165]">
+                {c.excluida_disponible ? "Separado del disponible para gastar" : "Incluido en tu disponible"}
+              </p>
+
+              {esRemunerada && (
+                <div className="account-returns">
+                  <div className="flex items-center justify-between gap-2 pb-2 mb-1 border-b border-[#DCE4DB]/60">
+                    <span className="text-xs font-medium text-[#475C50]">Acreditación automática</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoActivo}
+                      disabled={alternandoId === c.id}
+                      onClick={() => manejarAlternarAuto(c)}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors ${
+                        autoActivo
+                          ? "bg-[#EDF5EF] text-[#286F50] border-emerald-500/30"
+                          : "bg-[#F4F7F2] text-[#5E7165] border-[#DCE4DB]"
+                      }`}
+                    >
+                      {alternandoId === c.id && <Loader2 size={11} className="animate-spin" />}
+                      {autoActivo ? "Activa" : "Pausada"}
+                    </button>
+                  </div>
+                  <p><span>Ganado este mes · neto</span><strong className="money-value text-[#286F50]">+{formatearMonto(c.rendimientosMes)}</strong></p>
+                  {dia && (
+                    <>
+                      <p><span>Próximo día · estimado</span><strong className="text-[#286F50] money-value">+{formatearMonto(dia.neto)}</strong></p>
+                      <p><span>Tasa anual ponderada</span><strong>{dia.tasaPonderada.toFixed(2)}%</strong></p>
+                      <p><span>30 días · estimado neto</span><strong className="money-value">+{formatearMonto(treinta?.neto ?? 0)}</strong></p>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" className="finance-action !py-1.5" onClick={() => abrir("ajuste", c)}>Conciliar saldo</button>
+                <button type="button" className="finance-action !py-1.5" onClick={() => abrir("cuenta", c)}>Editar</button>
+                {c.grupo_rendimiento && (
+                  <button type="button" className="text-xs font-medium text-[#5E7165] hover:text-[#286F50] px-2 py-1.5 underline" onClick={() => abrir("rendimiento", c)}>
+                    Interés manual
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {children}
+
+      <div className="finance-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="font-bold flex gap-2 items-center"><ArrowRightLeft size={17} /> Mover dinero entre tus cuentas</h4>
+            <p className="text-xs text-[#5E7165] mt-1">Aportar o retirar ahorro no cambia el dinero total que tienes.</p>
+          </div>
+          <button type="button" className="finance-action" onClick={() => abrir("traspaso")}>Registrar traspaso</button>
+        </div>
+
+        {eliminada && (
+          <div role="status" className="mt-3 text-xs text-[#286F50]">
+            Traspaso quitado.{" "}
+            <button
+              type="button"
+              className="underline font-semibold"
+              disabled={borrando}
+              onClick={async () => {
+                setBorrando(true);
+                try {
+                  await restaurarTransferencia(eliminada);
+                  setEliminada(null);
+                  onCambio({ texto: "Traspaso restaurado." });
+                } catch (e) {
+                  onCambio({ texto: e instanceof Error ? e.message : "No se pudo restaurar.", tipo: "error" });
+                } finally {
+                  setBorrando(false);
+                }
+              }}
+            >
+              Deshacer
+            </button>
+          </div>
+        )}
+
+        {!!transferencias.length && (
+          <div className="mt-4 divide-y divide-[#DCE4DB]">
+            {transferencias.map(t => (
+              <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs" key={t.id}>
+                <div>
+                  <p className="font-semibold">
+                    {nombres.get(t.cuenta_origen_id || "") || t.origen} → {nombres.get(t.cuenta_destino_id || "") || t.destino}
+                  </p>
+                  <p className="text-[#5E7165] mt-1">{t.fecha}{t.descripcion ? ` · ${t.descripcion}` : ""}</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <strong className="money-value">{formatearMonto(t.monto)}</strong>
+                  <button type="button" className="underline" onClick={() => abrir("traspaso", t)}>Editar</button>
+                  <button type="button" disabled={borrando} className="text-[#AA524A] underline" onClick={() => setTraspasoABorrar(t)}>Quitar</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {manana.length > 1 && (
+        <p className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-4 text-xs leading-relaxed text-[#5E7165]">
+          <TrendingUp size={15} className="inline mr-1.5" />
+          Los apartados del mismo producto comparten los límites de tasa. Sus intereses y retenciones se calculan por separado y las fracciones de centavo se acumulan.
+        </p>
+      )}
+
+      <ChangeHistory onCambio={onCambio} />
+
+      {modo && (
+        <AccountOperation
+          key={`${modo}-${editando?.id || "nuevo"}`}
+          modo={modo}
+          item={editando}
+          cuentas={cuentas}
+          onCerrar={() => setModo(null)}
+          onCambio={onCambio}
+        />
+      )}
+
+      <ConfirmDialog
+        abierto={Boolean(traspasoABorrar)}
+        titulo="Quitar traspaso"
+        descripcion="¿Quitar este traspaso del historial? Podrás deshacerlo enseguida."
+        confirmarTexto="Sí, quitar"
+        variante="danger"
+        cargando={borrando}
+        onCancelar={() => setTraspasoABorrar(null)}
+        onConfirmar={confirmarBorrarTraspaso}
+      />
+    </section>
+  );
 }
 
-function AccountOperation({ modo, item, cuentas, onCerrar, onCambio }: { modo: Modo; item: Transferencia | CuentaConSaldo | null; cuentas: CuentaConSaldo[]; onCerrar: () => void; onCambio: Avisar }) {
+function AccountOperation({
+  modo,
+  item,
+  cuentas,
+  onCerrar,
+  onCambio,
+}: {
+  modo: Modo;
+  item: Transferencia | CuentaConSaldo | null;
+  cuentas: CuentaConSaldo[];
+  onCerrar: () => void;
+  onCambio: Avisar;
+}) {
   const cuenta = item && "codigo" in item ? item : null;
   const traspaso = item && "origen" in item ? item : null;
   const [origen, setOrigen] = useState(traspaso?.cuenta_origen_id || cuenta?.id || cuentas.find(c => c.codigo === "principal")?.id || cuentas[0]?.id || "");
@@ -80,52 +384,244 @@ function AccountOperation({ modo, item, cuentas, onCerrar, onCambio }: { modo: M
   const [tipo, setTipo] = useState<CuentaConSaldo["tipo"]>(cuenta?.tipo || "ahorro");
   const [banco, setBanco] = useState(cuenta?.banco || "");
   const [remunerada, setRemunerada] = useState(Boolean(cuenta?.grupo_rendimiento));
+  const [autoRendimiento, setAutoRendimiento] = useState(cuenta?.rendimiento_automatico !== false);
   const [tasa, setTasa] = useState(String(cuenta?.tasa_anual || 0));
   const [impuesto, setImpuesto] = useState(String(cuenta?.retencion_anual || 0));
+  const [limitePref, setLimitePref] = useState(String(cuenta?.limite_preferente ?? 25000));
+  const [tasaExcedente, setTasaExcedente] = useState(String(cuenta?.tasa_excedente ?? cuenta?.tasa_anual ?? 0));
+  const [limiteSegundo, setLimiteSegundo] = useState(String(cuenta?.limite_segundo_tramo ?? 1000000));
+  const [tasaSuperior, setTasaSuperior] = useState(String(cuenta?.tasa_superior ?? cuenta?.tasa_anual ?? 0));
+  const [verTramos, setVerTramos] = useState(false);
   const [desde, setDesde] = useState(cuenta?.rendimiento_desde || hoyISOEnMexico());
-  const [guardando, setGuardando] = useState(false); const [error, setError] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const solicitud = useRef(crypto.randomUUID());
+
   useEscapeKey(!guardando, onCerrar);
-  const titulo = modo === "traspaso" ? (traspaso ? "Editar traspaso" : "Registrar traspaso") : modo === "rendimiento" ? "Registrar interés acreditado" : modo === "ajuste" ? "Conciliar saldo real" : cuenta ? "Editar cuenta" : "Nueva cuenta";
+
+  const titulo =
+    modo === "traspaso"
+      ? traspaso ? "Editar traspaso" : "Registrar traspaso"
+      : modo === "rendimiento"
+        ? "Registrar interés manual"
+        : modo === "ajuste"
+          ? "Conciliar saldo real"
+          : cuenta ? "Editar cuenta" : "Nueva cuenta";
+
   async function guardar(e: React.FormEvent) {
-    e.preventDefault(); if (guardando) return; setGuardando(true); setError(null);
+    e.preventDefault();
+    if (guardando) return;
+    setGuardando(true);
+    setError(null);
     try {
       if (modo === "traspaso") {
         const a = cuentas.find(c => c.id === origen), b = cuentas.find(c => c.id === destino);
         if (!a || !b || a.id === b.id) throw new Error("Selecciona dos cuentas distintas.");
-        const payload = { cuenta_origen_id: a.id, cuenta_destino_id: b.id, origen: a.metodo_pago, destino: b.metodo_pago, monto: parsearMonto(monto), descripcion, fecha, clave_solicitud: solicitud.current };
-        if (traspaso) await actualizarTransferencia(traspaso.id, payload); else await crearTransferencia(payload);
+        const payload = {
+          cuenta_origen_id: a.id,
+          cuenta_destino_id: b.id,
+          origen: a.metodo_pago,
+          destino: b.metodo_pago,
+          monto: parsearMonto(monto),
+          descripcion,
+          fecha,
+          clave_solicitud: solicitud.current,
+        };
+        if (traspaso) await actualizarTransferencia(traspaso.id, payload);
+        else await crearTransferencia(payload);
       } else if (modo === "rendimiento") {
-        await registrarRendimiento({ cuenta_id: origen, fecha, ...(soloNeto ? { neto: parsearMonto(monto) } : { bruto: parsearMonto(monto), retencion: parsearMonto(retencion) }), descripcion, clave_solicitud: solicitud.current });
-      } else if (modo === "ajuste") await ajustarSaldoCuenta(origen, parsearMonto(monto), descripcion);
-      else await guardarCuenta({ id: cuenta?.id, nombre, tipo, banco, remunerada, rendimiento_desde: desde, tasa_anual: parsearMonto(tasa), retencion_anual: parsearMonto(impuesto), plan: cuenta?.plan });
-      onCambio({ texto: "Guardado. Tus saldos ya están actualizados.", tipo: "success" }); onCerrar();
-    } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); }
-    finally { setGuardando(false); }
+        await registrarRendimiento({
+          cuenta_id: origen,
+          fecha,
+          ...(soloNeto ? { neto: parsearMonto(monto) } : { bruto: parsearMonto(monto), retencion: parsearMonto(retencion) }),
+          descripcion,
+          clave_solicitud: solicitud.current,
+        });
+      } else if (modo === "ajuste") {
+        await ajustarSaldoCuenta(origen, parsearMonto(monto), descripcion);
+      } else {
+        const tasaBase = parsearMonto(tasa);
+        await guardarCuenta({
+          id: cuenta?.id,
+          nombre,
+          tipo,
+          banco,
+          remunerada,
+          rendimiento_desde: desde,
+          rendimiento_automatico: autoRendimiento,
+          tasa_anual: tasaBase,
+          retencion_anual: parsearMonto(impuesto),
+          ...(verTramos
+            ? {
+                limite_preferente: Number(limitePref),
+                tasa_excedente: Number(tasaExcedente),
+                limite_segundo_tramo: Number(limiteSegundo),
+                tasa_superior: Number(tasaSuperior),
+              }
+            : {}),
+          plan: cuenta?.plan,
+        });
+      }
+      onCambio({ texto: "Guardado. Tus saldos ya están actualizados.", tipo: "success" });
+      onCerrar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo guardar.");
+    } finally {
+      setGuardando(false);
+    }
   }
-  const selector = (valor: string, cambiar: (s: string) => void, label: string, lista = cuentas) => <label className="space-y-1 block text-xs font-medium">{label}<select required value={valor} onChange={e => cambiar(e.target.value)} className={campo}>{lista.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>;
-  return <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14251D]/45 p-0 sm:p-4" onClick={e => { if (e.target === e.currentTarget && !guardando) onCerrar(); }}>
-    <div role="dialog" aria-modal="true" aria-labelledby="operacion-cuenta-titulo" className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 max-h-[90dvh] overflow-y-auto">
-      <div className="flex justify-between items-center gap-3"><h3 id="operacion-cuenta-titulo" className="font-bold">{titulo}</h3><button type="button" disabled={guardando} aria-label="Cerrar" onClick={onCerrar}><X size={20} /></button></div>
-      <form onSubmit={guardar} className="mt-5 space-y-4">
-        {modo === "cuenta" ? <>
-          <label className="block text-xs font-medium">Nombre<input required maxLength={80} value={nombre} onChange={e => setNombre(e.target.value)} className={campo} /></label>
-          <label className="block text-xs font-medium">Uso<select value={tipo} onChange={e => setTipo(e.target.value as typeof tipo)} className={campo}><option value="principal">Disponible para gastar</option><option value="ahorro">Ahorro e inversión</option><option value="efectivo">Efectivo</option></select></label>
-          <label className="block text-xs font-medium">Banco o institución<input value={banco} onChange={e => setBanco(e.target.value)} className={campo} /></label>
-          <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={remunerada} onChange={e => setRemunerada(e.target.checked)} /> Genera rendimientos</label>
-          {remunerada && <><div className="grid grid-cols-2 gap-3"><label className="text-xs font-medium">Tasa anual %<input required inputMode="decimal" value={tasa} onChange={e => setTasa(e.target.value)} className={campo} /></label><label className="text-xs font-medium">Retención anual %<input required inputMode="decimal" value={impuesto} onChange={e => setImpuesto(e.target.value)} className={campo} /></label></div><label className="block text-xs font-medium">Genera rendimientos desde<input required type="date" value={desde} onChange={e => setDesde(e.target.value)} className={campo} /></label><p className="text-xs text-[#5E7165]">Si comparte producto con otros apartados, la tasa se actualiza para todos.</p></>}
-        </> : <>
-          {selector(origen, setOrigen, modo === "traspaso" ? "Cuenta de origen" : "Cuenta", modo === "rendimiento" ? cuentas.filter(c => c.grupo_rendimiento) : cuentas)}
-          {modo === "traspaso" && selector(destino, setDestino, "Cuenta de destino")}
-          <label className="block text-xs font-medium">{modo === "rendimiento" ? soloNeto ? "Interés neto recibido" : "Interés bruto" : modo === "ajuste" ? "Saldo que realmente tienes" : "Importe"}<input required inputMode="decimal" value={monto} onChange={e => setMonto(e.target.value)} className={campo} placeholder="0.00" /></label>
-          {modo === "rendimiento" && <><label className="flex gap-2 items-center text-xs"><input type="checkbox" checked={soloNeto} onChange={e => setSoloNeto(e.target.checked)} /> Solo conozco el neto recibido</label>{!soloNeto && <label className="block text-xs font-medium">Impuesto retenido<input required inputMode="decimal" value={retencion} onChange={e => setRetencion(e.target.value)} placeholder="0.00" className={campo} /></label>}<p className="text-xs text-[#5E7165]">Usa los importes acreditados por el banco. Una proyección no acredita dinero.</p></>}
-          {modo !== "ajuste" && <label className="block text-xs font-medium">Fecha<input required type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={campo} /></label>}
-          <label className="block text-xs font-medium">{modo === "ajuste" ? "Motivo de la diferencia" : "Descripción (opcional)"}<input required={modo === "ajuste"} value={descripcion} onChange={e => setDescripcion(e.target.value)} className={campo} maxLength={500} /></label>
-          {modo === "ajuste" && <p className="text-xs text-[#5E7165]">La diferencia se guardará como conciliación de hoy, separada de ingresos y consumo.</p>}
-        </>}
-        {error && <p role="alert" className="text-sm text-[#AA524A] rounded-xl bg-[#FCF0ED] p-3">{error}</p>}
-        <button type="submit" disabled={guardando} className="finance-action-primary w-full">{guardando ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {guardando ? "Guardando…" : "Guardar"}</button>
-      </form>
+
+  const selector = (valor: string, cambiar: (s: string) => void, label: string, lista = cuentas) => (
+    <label className="space-y-1 block text-xs font-medium">
+      {label}
+      <select required value={valor} onChange={e => cambiar(e.target.value)} className={campo}>
+        {lista.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+      </select>
+    </label>
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14251D]/45 p-0 sm:p-4"
+      onClick={e => { if (e.target === e.currentTarget && !guardando) onCerrar(); }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="operacion-cuenta-titulo"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 max-h-[90dvh] overflow-y-auto border border-[#DCE4DB]"
+      >
+        <div className="flex justify-between items-center gap-3">
+          <h3 id="operacion-cuenta-titulo" className="font-bold">{titulo}</h3>
+          <button type="button" disabled={guardando} aria-label="Cerrar" onClick={onCerrar}>
+            <X size={20} />
+          </button>
+        </div>
+
+        <form onSubmit={guardar} className="mt-5 space-y-4">
+          {modo === "cuenta" ? (
+            <>
+              <label className="block text-xs font-medium">
+                Nombre
+                <input required maxLength={80} value={nombre} onChange={e => setNombre(e.target.value)} className={campo} />
+              </label>
+              <label className="block text-xs font-medium">
+                Uso
+                <select value={tipo} onChange={e => setTipo(e.target.value as typeof tipo)} className={campo}>
+                  <option value="principal">Disponible para gastar</option>
+                  <option value="ahorro">Ahorro e inversión</option>
+                  <option value="efectivo">Efectivo</option>
+                </select>
+              </label>
+              <label className="block text-xs font-medium">
+                Banco o institución
+                <input value={banco} onChange={e => setBanco(e.target.value)} className={campo} placeholder="Ej. Revolut, Nu, BBVA…" />
+              </label>
+              <label className="flex gap-2 items-center text-sm">
+                <input type="checkbox" checked={remunerada} onChange={e => setRemunerada(e.target.checked)} />
+                Genera rendimientos
+              </label>
+              {remunerada && (
+                <>
+                  <label className="flex gap-2 items-center text-xs text-[#475C50]">
+                    <input type="checkbox" checked={autoRendimiento} onChange={e => setAutoRendimiento(e.target.checked)} />
+                    Acreditar rendimientos diarios automáticamente
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs font-medium">
+                      Tasa anual %
+                      <input required inputMode="decimal" value={tasa} onChange={e => setTasa(e.target.value)} className={campo} />
+                    </label>
+                    <label className="text-xs font-medium">
+                      Retención anual %
+                      <input required inputMode="decimal" value={impuesto} onChange={e => setImpuesto(e.target.value)} className={campo} />
+                    </label>
+                  </div>
+                  <label className="block text-xs font-medium">
+                    Genera rendimientos desde
+                    <input required type="date" value={desde} onChange={e => setDesde(e.target.value)} className={campo} />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => setVerTramos(v => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#286F50]"
+                  >
+                    Tramos y límites avanzados
+                    <ChevronDown size={14} className={`transition-transform ${verTramos ? "rotate-180" : ""}`} />
+                  </button>
+                  {verTramos && (
+                    <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3 grid grid-cols-2 gap-3">
+                      <label className="text-xs font-medium">
+                        Límite preferente MXN
+                        <input inputMode="decimal" value={limitePref} onChange={e => setLimitePref(e.target.value)} className={campo} />
+                      </label>
+                      <label className="text-xs font-medium">
+                        Tasa excedente %
+                        <input inputMode="decimal" value={tasaExcedente} onChange={e => setTasaExcedente(e.target.value)} className={campo} />
+                      </label>
+                      <label className="text-xs font-medium">
+                        Segundo tramo MXN
+                        <input inputMode="decimal" value={limiteSegundo} onChange={e => setLimiteSegundo(e.target.value)} className={campo} />
+                      </label>
+                      <label className="text-xs font-medium">
+                        Tasa superior %
+                        <input inputMode="decimal" value={tasaSuperior} onChange={e => setTasaSuperior(e.target.value)} className={campo} />
+                      </label>
+                    </div>
+                  )}
+                  <p className="text-xs text-[#5E7165]">Si comparte producto con otros apartados, las tasas y límites se sincronizan entre todos.</p>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {selector(origen, setOrigen, modo === "traspaso" ? "Cuenta de origen" : "Cuenta", modo === "rendimiento" ? cuentas.filter(c => c.grupo_rendimiento) : cuentas)}
+              {modo === "traspaso" && selector(destino, setDestino, "Cuenta de destino")}
+              <label className="block text-xs font-medium">
+                {modo === "rendimiento"
+                  ? soloNeto ? "Interés neto recibido" : "Interés bruto"
+                  : modo === "ajuste" ? "Saldo que realmente tienes" : "Importe"}
+                <input required inputMode="decimal" value={monto} onChange={e => setMonto(e.target.value)} className={campo} placeholder="0.00" />
+              </label>
+              {modo === "rendimiento" && (
+                <>
+                  <label className="flex gap-2 items-center text-xs">
+                    <input type="checkbox" checked={soloNeto} onChange={e => setSoloNeto(e.target.checked)} />
+                    Solo conozco el neto recibido
+                  </label>
+                  {!soloNeto && (
+                    <label className="block text-xs font-medium">
+                      Impuesto retenido
+                      <input required inputMode="decimal" value={retencion} onChange={e => setRetencion(e.target.value)} placeholder="0.00" className={campo} />
+                    </label>
+                  )}
+                  <p className="text-xs text-[#5E7165]">Un abono manual reancla el cálculo automático a partir de esta fecha.</p>
+                </>
+              )}
+              {modo !== "ajuste" && (
+                <label className="block text-xs font-medium">
+                  Fecha
+                  <input required type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={campo} />
+                </label>
+              )}
+              <label className="block text-xs font-medium">
+                {modo === "ajuste" ? "Motivo de la diferencia" : "Descripción (opcional)"}
+                <input required={modo === "ajuste"} value={descripcion} onChange={e => setDescripcion(e.target.value)} className={campo} maxLength={500} />
+              </label>
+              {modo === "ajuste" && (
+                <p className="text-xs text-[#5E7165]">La diferencia se guardará como conciliación de hoy y reancla los rendimientos automáticos.</p>
+              )}
+            </>
+          )}
+
+          {error && <p role="alert" className="text-sm text-[#AA524A] rounded-xl bg-[#FCF0ED] p-3">{error}</p>}
+          <button type="submit" disabled={guardando} className="finance-action-primary w-full">
+            {guardando ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+            {guardando ? "Guardando…" : "Guardar"}
+          </button>
+        </form>
+      </div>
     </div>
-  </div>;
+  );
 }

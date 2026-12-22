@@ -1,3 +1,7 @@
+# Los nombres llevan el hash del contenido: sin esto Cloudflare los revalida uno a uno en cada visita.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
 /icons/*
   Cache-Control: public, max-age=31536000, immutable
 

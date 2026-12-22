@@ -1,8 +1,8 @@
-import { errorDeBaseDatos } from "@/lib/dashboard/errors";
-import { revalidatePath } from "next/cache";
+import { describirError, errorDeBaseDatos } from "@/lib/dashboard/errors";
+import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { esFechaISO, hoyEnMexico, mesAnterior, primerDiaDelMes, rangoDelMes } from "@/lib/dates";
-import { aNumero, redondearMonto } from "@/lib/format";
+import { aNumero, formatearMonto, MONTO_MAXIMO, redondearMonto } from "@/lib/format";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { exigirUsuario } from "@/lib/dashboard/shared";
 import type { Categoria, Presupuesto, PresupuestoConGasto, Transaccion } from "@/lib/types";
@@ -18,14 +18,38 @@ export async function obtenerPresupuestosConGasto(
   return cargarPresupuestos(anioTarget, mesTarget);
 }
 
-/** Reutiliza las categorías (y opcionalmente transacciones del mes) ya leídas en el dashboard. */
+/** Reutiliza lo que el dashboard ya leyó: categorías, límites y, si las hay, transacciones del mes. */
 export async function obtenerPresupuestosConCategorias(
   anioTarget: number | undefined,
   mesTarget: number | undefined,
   categorias: Categoria[],
   transaccionesMes?: Pick<Transaccion, "categoria_id" | "monto" | "naturaleza" | "eliminado_en">[],
+  limites?: Presupuesto[],
 ): Promise<PresupuestoConGasto[]> {
-  return cargarPresupuestos(anioTarget, mesTarget, categorias, transaccionesMes);
+  return cargarPresupuestos(anioTarget, mesTarget, categorias, transaccionesMes, limites);
+}
+
+/** Límites del mes. El mes en curso hereda los últimos vigentes la primera vez que se consulta. */
+export async function obtenerLimitesDelMes(anioTarget?: number, mesTarget?: number): Promise<Presupuesto[]> {
+  const supabase = await createClient();
+  const hoy = hoyEnMexico();
+  const anio = anioTarget ?? hoy.anio;
+  const mes = mesTarget ?? hoy.mes;
+  const mesISO = primerDiaDelMes(anio, mes);
+
+  const { data, error } = await supabase.from("presupuestos").select("*").eq("mes", mesISO);
+  if (error) throw new Error(`No se pudieron cargar los presupuestos: ${error.message}`, { cause: error });
+  if (data?.length || anio !== hoy.anio || mes !== hoy.mes) return (data ?? []) as Presupuesto[];
+
+  const copia = await supabase.rpc("copiar_presupuestos_vigentes", { p_mes: mesISO });
+  if (copia.error) {
+    if (esIndicePresupuestoAusente(copia.error)) await copiarLimitesCompatibles(supabase, mesISO);
+    else throw errorDeBaseDatos(copia.error);
+  }
+  // Sin la señal, React devolvería la lectura vacía de arriba (ver obtenerCuentas).
+  const lectura = await supabase.from("presupuestos").select("*").eq("mes", mesISO).abortSignal(new AbortController().signal);
+  if (lectura.error) throw errorDeBaseDatos(lectura.error);
+  return (lectura.data ?? []) as Presupuesto[];
 }
 
 async function cargarPresupuestos(
@@ -33,12 +57,12 @@ async function cargarPresupuestos(
   mesTarget?: number,
   categoriasDisponibles?: Categoria[],
   transaccionesMes?: Pick<Transaccion, "categoria_id" | "monto" | "naturaleza" | "eliminado_en">[],
+  limites?: Presupuesto[],
 ): Promise<PresupuestoConGasto[]> {
   const supabase = await createClient();
   const hoy = hoyEnMexico();
   const anio = anioTarget ?? hoy.anio;
   const mes = mesTarget ?? hoy.mes;
-  const mesActualISO = primerDiaDelMes(anio, mes);
   const rango = rangoDelMes(anio, mes);
 
   const categoriasEgresoPromise = categoriasDisponibles
@@ -68,25 +92,11 @@ async function cargarPresupuestos(
         "No se pudieron cargar los gastos del presupuesto",
       );
 
-  const [categoriasEgreso, resPresupuestos, transacciones] = await Promise.all([
+  const [categoriasEgreso, presupuestos, transacciones] = await Promise.all([
     categoriasEgresoPromise,
-    supabase.from("presupuestos").select("*").eq("mes", mesActualISO),
+    limites ?? obtenerLimitesDelMes(anio, mes),
     transaccionesPromise,
   ]);
-
-  if (resPresupuestos.error) throw new Error(`No se pudieron cargar los presupuestos: ${resPresupuestos.error.message}`, { cause: resPresupuestos.error });
-
-  let presupuestos = (resPresupuestos.data ?? []) as Presupuesto[];
-  if (!presupuestos.length && anio === hoy.anio && mes === hoy.mes) {
-    const copia = await supabase.rpc("copiar_presupuestos_vigentes", { p_mes: mesActualISO });
-    if (copia.error) {
-      if (esIndicePresupuestoAusente(copia.error)) await copiarLimitesCompatibles(supabase, mesActualISO);
-      else throw errorDeBaseDatos(copia.error);
-    }
-    const lectura = await supabase.from("presupuestos").select("*").eq("mes", mesActualISO);
-    if (lectura.error) throw errorDeBaseDatos(lectura.error);
-    presupuestos = (lectura.data ?? []) as Presupuesto[];
-  }
 
   const gastoPorCategoria = new Map<string, number>();
   for (const t of transacciones) {
@@ -114,20 +124,20 @@ export interface PresupuestoEntrada {
 }
 
 /**
- * Guarda o elimina múltiples presupuestos en una sola petición y un solo revalidatePath.
+ * Guarda o elimina múltiples presupuestos en una sola petición.
  * Evita disparar N Server Actions simultáneas desde el cliente.
  */
 export async function guardarPresupuestosMultiples(mesISO: string, presupuestos: PresupuestoEntrada[]): Promise<void> {
   if (!esFechaISO(mesISO) || !mesISO.endsWith("-01")) throw new Error("El mes del presupuesto no es válido.");
   if (!Array.isArray(presupuestos) || !presupuestos.length) return;
-  if (presupuestos.some(p => !p.categoria_id || !Number.isFinite(Number(p.monto_limite)))) throw new Error("Los límites no son válidos.");
+  if (presupuestos.some(p => !p.categoria_id || !Number.isFinite(Number(p.monto_limite)) || Number(p.monto_limite) < 0)) throw new Error("Los límites no son válidos.");
+  if (presupuestos.some(p => Number(p.monto_limite) > MONTO_MAXIMO)) throw new Error(`Un límite no puede superar ${formatearMonto(MONTO_MAXIMO)}.`);
   const supabase = await createClient();
   const { error } = await supabase.rpc("guardar_presupuestos_financieros", { p_mes: mesISO, p_limites: presupuestos.map(p => ({ categoria_id: p.categoria_id, monto_limite: redondearMonto(Number(p.monto_limite)) })) });
   if (error) {
     if (esIndicePresupuestoAusente(error)) await guardarLimitesCompatibles(supabase, mesISO, presupuestos.map(p => ({ categoria_id: p.categoria_id, monto_limite: redondearMonto(Number(p.monto_limite)) })));
     else throw errorDeBaseDatos(error);
   }
-  revalidatePath("/dashboard");
 }
 
 export type ResultadoCopiaPresupuestos =
@@ -166,10 +176,14 @@ export async function copiarPresupuestosMesAnterior(
         .eq("user_id", user.id)
         .eq("mes", mesISO),
     ]);
-    if (resAnterior.error) return { ok: false, error: resAnterior.error.message };
-    if (resActual.error) return { ok: false, error: resActual.error.message };
+    if (resAnterior.error) throw errorDeBaseDatos(resAnterior.error);
+    if (resActual.error) throw errorDeBaseDatos(resActual.error);
 
-    const anteriores = resAnterior.data ?? [];
+    // Una categoría archivada no aparece en la lista: copiar su límite dejaría un presupuesto invisible.
+    const { data: activas, error: errorActivas } = await supabase.from("categorias").select("id").eq("user_id", user.id).eq("archivada", false);
+    if (errorActivas) throw errorDeBaseDatos(errorActivas);
+    const idsActivos = new Set((activas ?? []).map(c => c.id as string));
+    const anteriores = (resAnterior.data ?? []).filter(p => idsActivos.has(p.categoria_id as string));
     if (anteriores.length === 0) {
       return { ok: false, error: "El mes anterior no tiene presupuestos para copiar." };
     }
@@ -188,14 +202,15 @@ export async function copiarPresupuestosMesAnterior(
         mes: mesISO,
       })),
     );
-    if (error) return { ok: false, error: error.message };
+    if (error) throw errorDeBaseDatos(error);
 
-    revalidatePath("/dashboard");
     return { ok: true, copiados: aCopiar.length };
   } catch (err) {
+    unstable_rethrow(err);
+    if (!describirError(err).esperado) console.error("Error guardando datos financieros:", err);
     return {
       ok: false,
-      error: err instanceof Error ? err.message : "No se pudieron copiar los presupuestos.",
+      error: describirError(err).mensaje,
     };
   }
 }

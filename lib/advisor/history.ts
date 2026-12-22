@@ -1,7 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
-import { MENSAJES_HISTORIAL_UI } from "./config";
+import { MAX_NOTAS_MEMORIA, MENSAJES_HISTORIAL_UI } from "./config";
 import { textoDeError } from "./utils";
-import type { ResultadoHistorialAsesor, ResultadoBorrarHistorialAsesor } from "./types";
+import type {
+  NotaMemoriaAsesor,
+  ResultadoBorrarHistorialAsesor,
+  ResultadoEliminarNotaMemoria,
+  ResultadoHistorialAsesor,
+  ResultadoNotasMemoriaAsesor,
+} from "./types";
 import type { MensajeAsesor } from "@/lib/types";
 
 export async function obtenerHistorialAsesor(cursor?: { creado_en: string; id: string }): Promise<ResultadoHistorialAsesor> {
@@ -44,6 +50,53 @@ export async function borrarHistorialAsesor(): Promise<ResultadoBorrarHistorialA
   } catch (err) {
     console.error("Error borrando el historial del asesor:", err);
     return { ok: false, error: textoDeError(err, "No se pudo borrar el historial.") };
+  }
+}
+
+export async function obtenerNotasMemoriaAsesor(): Promise<ResultadoNotasMemoriaAsesor> {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Tu sesión expiró. Vuelve a iniciar sesión." };
+
+    const { data, error } = await supabase
+      .from("notas_memoria_asesor")
+      .select("id, contenido, creado_en")
+      .eq("user_id", user.id)
+      .order("creado_en", { ascending: false })
+      .limit(MAX_NOTAS_MEMORIA);
+
+    if (error) return { ok: false, error: `No se pudo cargar la memoria del asesor: ${error.message}` };
+    return { ok: true, notas: (data ?? []) as NotaMemoriaAsesor[] };
+  } catch (err) {
+    console.error("Error cargando notas de memoria del asesor:", err);
+    return { ok: false, error: textoDeError(err, "No se pudo cargar la memoria del asesor.") };
+  }
+}
+
+export async function eliminarNotaMemoriaAsesor(id: string): Promise<ResultadoEliminarNotaMemoria> {
+  try {
+    if (!/^[a-f0-9-]{36}$/i.test(id)) {
+      return { ok: false, error: "El identificador de la nota no es válido." };
+    }
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Tu sesión expiró. Vuelve a iniciar sesión." };
+
+    const { error } = await supabase
+      .from("notas_memoria_asesor")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id);
+    if (error) return { ok: false, error: `No se pudo eliminar la nota: ${error.message}` };
+    return { ok: true };
+  } catch (err) {
+    console.error("Error eliminando nota de memoria del asesor:", err);
+    return { ok: false, error: textoDeError(err, "No se pudo eliminar la nota.") };
   }
 }
 

@@ -1,12 +1,32 @@
 "use client";
 
-import { Banknote, CreditCard, PiggyBank, ArrowRight, TrendingUp, TrendingDown } from "lucide-react";
+import { Banknote, CreditCard, PiggyBank, ArrowRight, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { formatearMonto } from "@/lib/format";
+import { hoyISOEnMexico } from "@/lib/dates";
+import { etiquetaComparacion, porcentajeConSigno, resultadoDelMes } from "@/lib/finance/month-status";
 import type { BalanceMensual } from "@/lib/dashboard/balance";
+
+/** Subir es bueno en ingresos y malo en gastos: el color sigue el efecto, no la dirección. */
+function Variacion({ valor, etiqueta, subirEsBueno = false }: { valor?: number | null; etiqueta: string; subirEsBueno?: boolean }) {
+  if (valor == null) return null;
+  const Icono = valor > 0 ? TrendingUp : valor < 0 ? TrendingDown : Minus;
+  const bueno = valor === 0 ? null : valor > 0 === subirEsBueno;
+  return (
+    <p className="money-delta">
+      <Icono size={13} aria-hidden="true" className={bueno === null ? "" : bueno ? "text-[#286F50]" : "text-[#AA524A]"} />
+      {porcentajeConSigno(valor)} {etiqueta}
+    </p>
+  );
+}
 
 export function FinancialOverview({ actual, onVerCuentas }: { actual: BalanceMensual["actual"]; onVerCuentas?: () => void }) {
   const f = actual.finanzas!;
   const comp = f.comparativaMesAnterior;
+  const periodo = comp ? etiquetaComparacion(comp) : "";
+  const resultado = resultadoDelMes({ ingresos: actual.ingresos, balance: actual.balance, movimientos: actual.totalTransaccionesMes });
+  const hoy = hoyISOEnMexico();
+  const esMesEnCurso = hoy.slice(0, 7) === `${actual.anio}-${String(actual.mes).padStart(2, "0")}`;
+  const futuros = esMesEnCurso ? actual.transacciones.filter(t => t.fecha > hoy).length : 0;
 
   return (
     <section className="finance-card money-overview" aria-label="Tu dinero">
@@ -50,24 +70,28 @@ export function FinancialOverview({ actual, onVerCuentas }: { actual: BalanceMen
           <div>
             <dt>Ingresos del mes</dt>
             <dd className="text-[#286F50] money-value">{formatearMonto(actual.ingresos)}</dd>
-            {comp && comp.deltaIngresosPct !== null && (
-              <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#5E7165]">
-                {comp.deltaIngresosPct >= 0 ? <TrendingUp size={12} className="text-[#286F50]" /> : <TrendingDown size={12} className="text-[#AA524A]" />}
-                {comp.deltaIngresosPct >= 0 ? `+${comp.deltaIngresosPct}%` : `${comp.deltaIngresosPct}%`} vs mes ant.
-              </p>
-            )}
+            <Variacion valor={comp?.deltaIngresosPct} etiqueta={periodo} subirEsBueno />
           </div>
           <div>
             <dt>Gastos del mes</dt>
-            <dd className="money-value">{formatearMonto(f.consumo)}</dd>
-            {comp && comp.deltaGastosPct !== null && (
-              <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#5E7165]">
-                {comp.deltaGastosPct <= 0 ? <TrendingDown size={12} className="text-[#286F50]" /> : <TrendingUp size={12} className="text-[#AA524A]" />}
-                {comp.deltaGastosPct >= 0 ? `+${comp.deltaGastosPct}%` : `${comp.deltaGastosPct}%`} vs mes ant.
-              </p>
-            )}
+            <dd className="money-value">{formatearMonto(actual.egresos)}</dd>
+            <Variacion valor={comp?.deltaGastosPct} etiqueta={periodo} />
           </div>
         </dl>
+
+        <div className={`money-result is-${resultado.tono}`}>
+          <div className="money-result-heading">
+            <span>{resultado.titulo}</span>
+            {resultado.tono !== "neutro" && <strong className="money-value">{actual.balance > 0 ? "+" : "−"}{formatearMonto(Math.abs(actual.balance))}</strong>}
+          </div>
+          <p>{resultado.detalle}</p>
+        </div>
+
+        {futuros > 0 && (
+          <p className="money-note">
+            Incluye {futuros === 1 ? "1 movimiento" : `${futuros} movimientos`} con fecha posterior a hoy.
+          </p>
+        )}
 
         <details className="money-details">
           <summary>Ver desglose del mes</summary>
@@ -83,7 +107,12 @@ export function FinancialOverview({ actual, onVerCuentas }: { actual: BalanceMen
             {f.apoyos > 0 && <div><dt>Apoyos recibidos</dt><dd className="money-value">{formatearMonto(f.apoyos)}</dd></div>}
             {f.rendimientosNetos > 0 && <div><dt>Rendimientos netos</dt><dd className="money-value">{formatearMonto(f.rendimientosNetos)}</dd></div>}
             {f.aportacionesAhorro > 0 && <div><dt>Aportado al ahorro</dt><dd className="money-value">{formatearMonto(f.aportacionesAhorro)}</dd></div>}
-            {f.reembolsos > 0 && <div><dt>Reembolsos</dt><dd className="money-value">{formatearMonto(f.reembolsos)}</dd></div>}
+            {f.reembolsos > 0 && (
+              <>
+                <div><dt>Compras antes de reembolsos</dt><dd className="money-value">{formatearMonto(f.consumo)}</dd></div>
+                <div><dt>Reembolsos, ya descontados</dt><dd className="money-value">−{formatearMonto(f.reembolsos)}</dd></div>
+              </>
+            )}
             {f.retenciones > 0 && <div><dt>Impuestos retenidos</dt><dd className="money-value">{formatearMonto(f.retenciones)}</dd></div>}
             {f.pagosDeuda > 0 && <div><dt>Pagos de deuda</dt><dd className="money-value">{formatearMonto(f.pagosDeuda)}</dd></div>}
             {f.salidasPorIdentificar > 0 && <div><dt>Salidas por aclarar</dt><dd className="money-value">{formatearMonto(f.salidasPorIdentificar)}</dd></div>}

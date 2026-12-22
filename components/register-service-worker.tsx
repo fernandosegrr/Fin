@@ -6,9 +6,15 @@ import { useEffect } from "react";
 export function RegisterServiceWorker() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // Sin SW la app sigue funcionando; no merece un toast.
-    });
+    const registrar = () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        // Sin SW la app sigue funcionando; no merece un toast.
+      });
+    };
+    // Descarga iconos al instalarse: que no compita con la primera carga.
+    if (document.readyState === "complete") { registrar(); return; }
+    window.addEventListener("load", registrar, { once: true });
+    return () => window.removeEventListener("load", registrar);
   }, []);
   return null;
 }

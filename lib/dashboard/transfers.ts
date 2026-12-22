@@ -1,5 +1,4 @@
 import { errorDeBaseDatos } from "@/lib/dashboard/errors";
-import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { esMetodoPago, fechaOHoy, exigirUsuario } from "@/lib/dashboard/shared";
 import { montoPositivo } from "@/lib/dashboard/validation";
@@ -61,7 +60,6 @@ export async function crearTransferencia(input: NuevaTransferencia): Promise<voi
     throw errorDeBaseDatos(error);
   }
 
-  revalidatePath("/dashboard");
 }
 
 export interface ActualizarTransferenciaInput {
@@ -112,7 +110,6 @@ export async function actualizarTransferencia(
 
   if (error) throw errorDeBaseDatos(error);
 
-  revalidatePath("/dashboard");
 }
 
 export async function eliminarTransferencia(id: string): Promise<void> {
@@ -129,14 +126,12 @@ export async function eliminarTransferencia(id: string): Promise<void> {
 
   if (error) throw errorDeBaseDatos(error);
 
-  revalidatePath("/dashboard");
 }
 
 export async function restaurarTransferencia(id: string): Promise<void> {
   const db = await createClient(); const user = await exigirUsuario(db);
   const { error } = await db.from("transferencias").update({ eliminado_en: null }).eq("id", id).eq("user_id", user.id);
   if (error) throw errorDeBaseDatos(error);
-  revalidatePath("/dashboard");
 }
 
 // ─────────────────────────────────────────────

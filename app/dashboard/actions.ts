@@ -1,38 +1,10 @@
-"use server";
-
-import * as domainAuth from "@/lib/dashboard/auth";
-import * as domainCategories from "@/lib/dashboard/categories";
-import * as domainTransactions from "@/lib/dashboard/transactions";
-import * as domainTransfers from "@/lib/dashboard/transfers";
-import * as domainBalance from "@/lib/dashboard/balance";
-import * as domainBudgets from "@/lib/dashboard/budgets";
-import * as domainRecurring from "@/lib/dashboard/recurring";
-import * as domainClients from "@/lib/dashboard/clients";
-import * as domainGoals from "@/lib/dashboard/goals";
-import * as domainDashboard from "@/lib/dashboard/dashboard";
-import * as domainHistory from "@/lib/dashboard/history";
-import * as domainAccounts from "@/lib/dashboard/accounts";
-import * as domainAudit from "@/lib/dashboard/audit";
-import * as domainLedger from "@/lib/dashboard/ledger";
-import { revalidatePath } from "next/cache";
-import { sincronizarRendimientosAutomaticos } from "@/lib/dashboard/returns-sync";
-
-export async function obtenerCuentas() { return domainAccounts.obtenerCuentas(); }
-export async function guardarCuenta(...args: Parameters<typeof domainAccounts.guardarCuenta>) { return domainAccounts.guardarCuenta(...args); }
-export async function alternarRendimientoAutomatico(...args: Parameters<typeof domainAccounts.alternarRendimientoAutomatico>) { return domainAccounts.alternarRendimientoAutomatico(...args); }
-export async function sincronizarRendimientos() {
-  const resultado = await sincronizarRendimientosAutomaticos();
-  revalidatePath("/dashboard");
-  return { acreditados: resultado.acreditados, montoNeto: resultado.montoNeto };
-}
-export async function registrarRendimiento(...args: Parameters<typeof domainAccounts.registrarRendimiento>) { return domainAccounts.registrarRendimiento(...args); }
-export async function ajustarSaldoCuenta(...args: Parameters<typeof domainAccounts.ajustarSaldoCuenta>) { return domainAccounts.ajustarSaldoCuenta(...args); }
-export async function restaurarTransferencia(...args: Parameters<typeof domainTransfers.restaurarTransferencia>) { return domainTransfers.restaurarTransferencia(...args); }
-export async function obtenerCambiosFinancieros() { return domainAudit.obtenerCambiosFinancieros(); }
-export async function revertirLoteFinanciero(...args: Parameters<typeof domainAudit.revertirLoteFinanciero>) { return domainAudit.revertirLoteFinanciero(...args); }
-export async function buscarHistorialFinanciero(...args: Parameters<typeof domainLedger.buscarHistorialFinanciero>) { return domainLedger.buscarHistorialFinanciero(...args); }
-export async function obtenerInformeFinanciero(...args: Parameters<typeof domainLedger.obtenerInformeFinanciero>) { return domainLedger.obtenerInformeFinanciero(...args); }
-export async function obtenerDeudasPendientes() { return (await domainLedger.obtenerInformeFinanciero()).resumen.deudasPendientes; }
+/**
+ * Puerta de entrada de la interfaz a las Server Actions. Conserva los nombres,
+ * argumentos y valores de siempre: si la acción falla, lanza un `Error` con el
+ * mensaje que redactó el servidor (Next.js lo borraría en producción).
+ */
+import * as servidor from "./server-actions";
+import type { RespuestaAccion } from "@/lib/dashboard/accion";
 
 export type { CrearCategoriaInput } from "@/lib/dashboard/categories";
 export type { NuevaTransaccion, ActualizarTransaccionInput } from "@/lib/dashboard/transactions";
@@ -43,129 +15,66 @@ export type { NuevoGastoRecurrente, ResultadoAjusteSaldo } from "@/lib/dashboard
 export type { ResultadoMetaAhorro } from "@/lib/dashboard/goals";
 export type { DatosDashboard } from "@/lib/dashboard/dashboard";
 
-export async function signOut(...args: Parameters<typeof domainAuth.signOut>) {
-  return domainAuth.signOut(...args);
+function accion<A extends unknown[], T>(invocar: (...args: A) => Promise<RespuestaAccion<T>>) {
+  return async (...args: A): Promise<T> => {
+    let respuesta: RespuestaAccion<T>;
+    try {
+      respuesta = await invocar(...args);
+    } catch (error) {
+      if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("Estás sin conexión. Vuelve a intentarlo cuando tengas internet.");
+      // `fetch` falla con TypeError cuando la petición no llegó o se cortó.
+      if (error instanceof TypeError) throw new Error("No se pudo contactar al servidor. Revisa tu conexión e inténtalo de nuevo.", { cause: error });
+      throw error;
+    }
+    if (!respuesta.ok) throw new Error(respuesta.mensaje);
+    return respuesta.datos;
+  };
 }
 
-export async function obtenerCategorias(...args: Parameters<typeof domainCategories.obtenerCategorias>) {
-  return domainCategories.obtenerCategorias(...args);
-}
-
-export async function crearCategoria(...args: Parameters<typeof domainCategories.crearCategoria>) {
-  return domainCategories.crearCategoria(...args);
-}
-
-export async function eliminarCategoria(...args: Parameters<typeof domainCategories.eliminarCategoria>) {
-  return domainCategories.eliminarCategoria(...args);
-}
-export async function actualizarCategoria(...args: Parameters<typeof domainCategories.actualizarCategoria>) { return domainCategories.actualizarCategoria(...args); }
-export async function fusionarCategorias(...args: Parameters<typeof domainCategories.fusionarCategorias>) { return domainCategories.fusionarCategorias(...args); }
-
-export async function crearTransaccion(...args: Parameters<typeof domainTransactions.crearTransaccion>) {
-  return domainTransactions.crearTransaccion(...args);
-}
-
-export async function actualizarTransaccion(...args: Parameters<typeof domainTransactions.actualizarTransaccion>) {
-  return domainTransactions.actualizarTransaccion(...args);
-}
-
-export async function eliminarTransaccion(...args: Parameters<typeof domainTransactions.eliminarTransaccion>) {
-  return domainTransactions.eliminarTransaccion(...args);
-}
-export async function restaurarTransaccion(...args: Parameters<typeof domainTransactions.restaurarTransaccion>) { return domainTransactions.restaurarTransaccion(...args); }
-
-export async function crearTransferencia(...args: Parameters<typeof domainTransfers.crearTransferencia>) {
-  return domainTransfers.crearTransferencia(...args);
-}
-
-export async function actualizarTransferencia(...args: Parameters<typeof domainTransfers.actualizarTransferencia>) {
-  return domainTransfers.actualizarTransferencia(...args);
-}
-
-export async function eliminarTransferencia(...args: Parameters<typeof domainTransfers.eliminarTransferencia>) {
-  return domainTransfers.eliminarTransferencia(...args);
-}
-
-export async function obtenerBalanceMensual(...args: Parameters<typeof domainBalance.obtenerBalanceMensual>) {
-  return domainBalance.obtenerBalanceMensual(...args);
-}
-
-export async function obtenerTransaccionesCompletasDelMes(...args: Parameters<typeof domainBalance.obtenerTransaccionesCompletasDelMes>) {
-  return domainBalance.obtenerTransaccionesCompletasDelMes(...args);
-}
-
-export async function obtenerTransferenciasCompletasDelMes(...args: Parameters<typeof domainBalance.obtenerTransferenciasCompletasDelMes>) {
-  return domainBalance.obtenerTransferenciasCompletasDelMes(...args);
-}
-
-export async function obtenerPresupuestosConGasto(...args: Parameters<typeof domainBudgets.obtenerPresupuestosConGasto>) {
-  return domainBudgets.obtenerPresupuestosConGasto(...args);
-}
-
-export async function guardarPresupuesto(...args: Parameters<typeof domainBudgets.guardarPresupuesto>) {
-  return domainBudgets.guardarPresupuesto(...args);
-}
-
-export async function guardarPresupuestosMultiples(...args: Parameters<typeof domainBudgets.guardarPresupuestosMultiples>) {
-  return domainBudgets.guardarPresupuestosMultiples(...args);
-}
-
-export async function copiarPresupuestosMesAnterior(...args: Parameters<typeof domainBudgets.copiarPresupuestosMesAnterior>) {
-  return domainBudgets.copiarPresupuestosMesAnterior(...args);
-}
-
-export async function obtenerGastosRecurrentes(...args: Parameters<typeof domainRecurring.obtenerGastosRecurrentes>) {
-  return domainRecurring.obtenerGastosRecurrentes(...args);
-}
-
-export async function crearGastoRecurrente(...args: Parameters<typeof domainRecurring.crearGastoRecurrente>) {
-  return domainRecurring.crearGastoRecurrente(...args);
-}
-
-export async function actualizarGastoRecurrente(...args: Parameters<typeof domainRecurring.actualizarGastoRecurrente>) {
-  return domainRecurring.actualizarGastoRecurrente(...args);
-}
-
-export async function eliminarGastoRecurrente(...args: Parameters<typeof domainRecurring.eliminarGastoRecurrente>) {
-  return domainRecurring.eliminarGastoRecurrente(...args);
-}
-
-export async function ajustarSaldo(...args: Parameters<typeof domainRecurring.ajustarSaldo>) {
-  return domainRecurring.ajustarSaldo(...args);
-}
-
-export async function obtenerClientes(...args: Parameters<typeof domainClients.obtenerClientes>) {
-  return domainClients.obtenerClientes(...args);
-}
-
-export async function crearCliente(...args: Parameters<typeof domainClients.crearCliente>) {
-  return domainClients.crearCliente(...args);
-}
-
-export async function eliminarCliente(...args: Parameters<typeof domainClients.eliminarCliente>) {
-  return domainClients.eliminarCliente(...args);
-}
-
-export async function obtenerMetaAhorro(...args: Parameters<typeof domainGoals.obtenerMetaAhorro>) {
-  return domainGoals.obtenerMetaAhorro(...args);
-}
-
-export async function guardarMetaAhorro(...args: Parameters<typeof domainGoals.guardarMetaAhorro>) {
-  return domainGoals.guardarMetaAhorro(...args);
-}
-
-export async function eliminarMetaAhorro(...args: Parameters<typeof domainGoals.eliminarMetaAhorro>) {
-  return domainGoals.eliminarMetaAhorro(...args);
-}
-
-export async function obtenerDatosDashboard(...args: Parameters<typeof domainDashboard.obtenerDatosDashboard>) {
-  return domainDashboard.obtenerDatosDashboard(...args);
-}
-
-export async function buscarTransacciones(...args: Parameters<typeof domainHistory.buscarTransacciones>) {
-  return domainHistory.buscarTransacciones(...args);
-}
-
-export async function buscarTransferencias(...args: Parameters<typeof domainHistory.buscarTransferencias>) {
-  return domainHistory.buscarTransferencias(...args);
-}
+export const signOut = servidor.signOut;
+export const obtenerCuentas = accion(servidor.obtenerCuentas);
+export const guardarCuenta = accion(servidor.guardarCuenta);
+export const alternarRendimientoAutomatico = accion(servidor.alternarRendimientoAutomatico);
+export const sincronizarRendimientos = accion(servidor.sincronizarRendimientos);
+export const registrarRendimiento = accion(servidor.registrarRendimiento);
+export const ajustarSaldoCuenta = accion(servidor.ajustarSaldoCuenta);
+export const restaurarTransferencia = accion(servidor.restaurarTransferencia);
+export const obtenerCambiosFinancieros = accion(servidor.obtenerCambiosFinancieros);
+export const revertirLoteFinanciero = accion(servidor.revertirLoteFinanciero);
+export const buscarHistorialFinanciero = accion(servidor.buscarHistorialFinanciero);
+export const obtenerInformeFinanciero = accion(servidor.obtenerInformeFinanciero);
+export const obtenerDeudasPendientes = accion(servidor.obtenerDeudasPendientes);
+export const obtenerCategorias = accion(servidor.obtenerCategorias);
+export const crearCategoria = accion(servidor.crearCategoria);
+export const crearCategoriasBasicas = accion(servidor.crearCategoriasBasicas);
+export const eliminarCategoria = accion(servidor.eliminarCategoria);
+export const actualizarCategoria = accion(servidor.actualizarCategoria);
+export const fusionarCategorias = accion(servidor.fusionarCategorias);
+export const crearTransaccion = accion(servidor.crearTransaccion);
+export const actualizarTransaccion = accion(servidor.actualizarTransaccion);
+export const eliminarTransaccion = accion(servidor.eliminarTransaccion);
+export const restaurarTransaccion = accion(servidor.restaurarTransaccion);
+export const crearTransferencia = accion(servidor.crearTransferencia);
+export const actualizarTransferencia = accion(servidor.actualizarTransferencia);
+export const eliminarTransferencia = accion(servidor.eliminarTransferencia);
+export const obtenerBalanceMensual = accion(servidor.obtenerBalanceMensual);
+export const obtenerTransaccionesCompletasDelMes = accion(servidor.obtenerTransaccionesCompletasDelMes);
+export const obtenerTransferenciasCompletasDelMes = accion(servidor.obtenerTransferenciasCompletasDelMes);
+export const obtenerPresupuestosConGasto = accion(servidor.obtenerPresupuestosConGasto);
+export const guardarPresupuesto = accion(servidor.guardarPresupuesto);
+export const guardarPresupuestosMultiples = accion(servidor.guardarPresupuestosMultiples);
+export const copiarPresupuestosMesAnterior = accion(servidor.copiarPresupuestosMesAnterior);
+export const obtenerGastosRecurrentes = accion(servidor.obtenerGastosRecurrentes);
+export const crearGastoRecurrente = accion(servidor.crearGastoRecurrente);
+export const actualizarGastoRecurrente = accion(servidor.actualizarGastoRecurrente);
+export const eliminarGastoRecurrente = accion(servidor.eliminarGastoRecurrente);
+export const ajustarSaldo = accion(servidor.ajustarSaldo);
+export const obtenerClientes = accion(servidor.obtenerClientes);
+export const crearCliente = accion(servidor.crearCliente);
+export const eliminarCliente = accion(servidor.eliminarCliente);
+export const obtenerMetaAhorro = accion(servidor.obtenerMetaAhorro);
+export const guardarMetaAhorro = accion(servidor.guardarMetaAhorro);
+export const eliminarMetaAhorro = accion(servidor.eliminarMetaAhorro);
+export const obtenerDatosDashboard = accion(servidor.obtenerDatosDashboard);
+export const buscarTransacciones = accion(servidor.buscarTransacciones);
+export const buscarTransferencias = accion(servidor.buscarTransferencias);

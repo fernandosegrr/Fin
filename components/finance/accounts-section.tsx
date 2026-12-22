@@ -14,8 +14,8 @@ import {
   sincronizarRendimientos,
 } from "@/app/dashboard/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { formatearMonto, parsearMonto } from "@/lib/format";
-import { hoyISOEnMexico } from "@/lib/dates";
+import { errorDeMonto, formatearMonto, parsearMonto, parsearTasa } from "@/lib/format";
+import { formatearFechaCorta, hoyISOEnMexico } from "@/lib/dates";
 import { proyectarRendimientos } from "@/lib/finance/returns";
 import type { CuentaConSaldo, ResumenFinanciero } from "@/lib/finance/types";
 import type { Transferencia } from "@/lib/types";
@@ -192,7 +192,7 @@ export function AccountsSection({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">{cuentas.length} cuentas registradas</h2>
+          <h2 className="text-lg font-semibold">{cuentas.length} {cuentas.length === 1 ? "cuenta registrada" : "cuentas registradas"}</h2>
         </div>
         <button type="button" onClick={() => abrir("cuenta")} className="finance-action">
           <Plus size={15} /> Nueva cuenta
@@ -311,7 +311,7 @@ export function AccountsSection({
                   <p className="font-semibold">
                     {nombres.get(t.cuenta_origen_id || "") || t.origen} → {nombres.get(t.cuenta_destino_id || "") || t.destino}
                   </p>
-                  <p className="text-[#5E7165] mt-1">{t.fecha}{t.descripcion ? ` · ${t.descripcion}` : ""}</p>
+                  <p className="text-[#5E7165] mt-1">{formatearFechaCorta(t.fecha)}{t.descripcion ? ` · ${t.descripcion}` : ""}</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <strong className="money-value">{formatearMonto(t.monto)}</strong>
@@ -414,6 +414,15 @@ function AccountOperation({
     setGuardando(true);
     setError(null);
     try {
+      if (modo !== "cuenta") {
+        // Una tarjeta puede quedar en negativo: al conciliar sí se acepta un saldo menor a cero.
+        const problema = modo === "ajuste"
+          ? Number.isNaN(parsearMonto(monto)) ? "Escribe el saldo solo con números, por ejemplo 1,250.50." : null
+          : errorDeMonto(monto) ?? (modo === "rendimiento" && !soloNeto ? errorDeMonto(retencion, { permitirCero: true }) : null);
+        if (problema) throw new Error(problema);
+      } else if (remunerada && ([tasa, impuesto, ...(verTramos ? [tasaExcedente, tasaSuperior] : [])].some(v => Number.isNaN(parsearTasa(v))) || (verTramos && [limitePref, limiteSegundo].some(v => Number.isNaN(parsearMonto(v)))))) {
+        throw new Error("Revisa las tasas y los límites: usa solo números, por ejemplo 7.5 y 25,000.");
+      }
       if (modo === "traspaso") {
         const a = cuentas.find(c => c.id === origen), b = cuentas.find(c => c.id === destino);
         if (!a || !b || a.id === b.id) throw new Error("Selecciona dos cuentas distintas.");
@@ -440,7 +449,7 @@ function AccountOperation({
       } else if (modo === "ajuste") {
         await ajustarSaldoCuenta(origen, parsearMonto(monto), descripcion);
       } else {
-        const tasaBase = parsearMonto(tasa);
+        const tasaBase = parsearTasa(tasa);
         await guardarCuenta({
           id: cuenta?.id,
           nombre,
@@ -450,13 +459,13 @@ function AccountOperation({
           rendimiento_desde: desde,
           rendimiento_automatico: autoRendimiento,
           tasa_anual: tasaBase,
-          retencion_anual: parsearMonto(impuesto),
+          retencion_anual: parsearTasa(impuesto),
           ...(verTramos
             ? {
-                limite_preferente: Number(limitePref),
-                tasa_excedente: Number(tasaExcedente),
-                limite_segundo_tramo: Number(limiteSegundo),
-                tasa_superior: Number(tasaSuperior),
+                limite_preferente: parsearMonto(limitePref),
+                tasa_excedente: parsearTasa(tasaExcedente),
+                limite_segundo_tramo: parsearMonto(limiteSegundo),
+                tasa_superior: parsearTasa(tasaSuperior),
               }
             : {}),
           plan: cuenta?.plan,

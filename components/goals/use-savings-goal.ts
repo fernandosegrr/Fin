@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { parsearMonto, redondearMonto } from "@/lib/format";
+import { errorDeMonto, parsearMonto, redondearMonto } from "@/lib/format";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import { eliminarMetaAhorro, guardarMetaAhorro } from "@/app/dashboard/actions";
 import type { CuentaConSaldo } from "@/lib/finance/types";
@@ -38,6 +38,11 @@ export function useSavingsGoal({ meta, saldoActual, cuentas = [], onCambio }: Op
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
+    const problema = errorDeMonto(montoTexto);
+    if (problema) {
+      setError(problema);
+      return;
+    }
     const monto = parsearMonto(montoTexto);
     setGuardando(true);
     setError(null);

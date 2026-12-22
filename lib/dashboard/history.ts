@@ -1,3 +1,4 @@
+import { errorDeBaseDatos } from "@/lib/dashboard/errors";
 import { paginaHistorial, patronBusqueda, valorLogico } from "@/lib/search";
 import { createClient } from "@/lib/supabase/server";
 import { esErrorEsquemaClientes } from "@/lib/dashboard/shared";
@@ -30,14 +31,14 @@ export async function buscarTransacciones(input: {
     if (busqueda) {
       const q = patronBusqueda(busqueda);
       const cats = await supabase.from("categorias").select("id").ilike("nombre", q);
-      if (cats.error) throw new Error(cats.error.message);
+      if (cats.error) throw errorDeBaseDatos(cats.error);
       const partes = ["descripcion.ilike." + valorLogico(q)];
       const catIds = (cats.data ?? []).map(c => valorLogico(String(c.id)));
       if (catIds.length) partes.push("categoria_id.in.(" + catIds.join(",") + ")");
       if (conClientes) {
         const clis = await supabase.from("clientes").select("id").ilike("nombre", q);
         if (clis.error) {
-          if (!esErrorEsquemaClientes(clis.error.message)) throw new Error(clis.error.message);
+          if (!esErrorEsquemaClientes(clis.error.message)) throw errorDeBaseDatos(clis.error);
         } else {
           const cliIds = (clis.data ?? []).map(c => valorLogico(String(c.id)));
           if (cliIds.length) partes.push("cliente_id.in.(" + cliIds.join(",") + ")");

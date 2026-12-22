@@ -8,8 +8,13 @@ export interface TransactionFilters {
   cuentaId?: string;
 }
 
+/** "nomina" debe encontrar "Nómina": en el teléfono casi nadie escribe acentos al buscar. */
+function sinAcentos(texto: string): string {
+  return texto.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
 export function filterTransactions<T extends TransaccionConCategoria>(items: T[], filters: TransactionFilters): T[] {
-  const busqueda = filters.busqueda.trim().toLowerCase();
+  const busqueda = sinAcentos(filters.busqueda.trim());
   const cuentaId = filters.cuentaId?.trim() || "";
   return items.filter((item) => {
     const naturaleza = naturalezaDe(item);
@@ -19,6 +24,6 @@ export function filterTransactions<T extends TransaccionConCategoria>(items: T[]
     if (cuentaId && item.cuenta_id !== cuentaId && item.cuenta_destino_id !== cuentaId) return false;
     if (!busqueda) return true;
     return [item.descripcion, item.categoria?.nombre, item.cliente?.nombre, ...(item.etiquetas || [])]
-      .some((valor) => valor?.toLowerCase().includes(busqueda));
+      .some((valor) => valor && sinAcentos(valor).includes(busqueda));
   });
 }

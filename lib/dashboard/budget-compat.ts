@@ -1,3 +1,4 @@
+import { errorDeBaseDatos } from "@/lib/dashboard/errors";
 import type { ClienteSupabase } from "./shared";
 import { exigirUsuario } from "./shared";
 import type { Presupuesto } from "@/lib/types";
@@ -28,7 +29,7 @@ export async function guardarLimitesCompatibles(db: ClienteSupabase, mes: string
   const lote = crypto.randomUUID();
   if (positivos.length) {
     const guardado = await db.rpc("aplicar_plan_financiero", { p_plan: { presupuestos: positivos }, p_lote: lote, p_nombre: "Actualizar presupuestos" });
-    if (guardado.error) throw new Error(guardado.error.message);
+    if (guardado.error) throw errorDeBaseDatos(guardado.error);
   }
   if (quitar.length) {
     const borrado = await db.from("presupuestos").delete().eq("user_id", user.id).eq("mes", mes).in("id", quitar.map(p => p.id));
@@ -38,19 +39,19 @@ export async function guardarLimitesCompatibles(db: ClienteSupabase, mes: string
     }
   }
   const marcado = await db.from("meses_presupuestados").upsert({ user_id: user.id, mes }, { onConflict: "user_id,mes" });
-  if (marcado.error) throw new Error(marcado.error.message);
+  if (marcado.error) throw errorDeBaseDatos(marcado.error);
 }
 
 export async function copiarLimitesCompatibles(db: ClienteSupabase, mes: string) {
   const user = await exigirUsuario(db);
   const marca = await db.from("meses_presupuestados").select("mes").eq("user_id", user.id).eq("mes", mes).maybeSingle();
-  if (marca.error) throw new Error(marca.error.message);
+  if (marca.error) throw errorDeBaseDatos(marca.error);
   if (marca.data) return;
   const anterior = await db.from("presupuestos").select("mes").eq("user_id", user.id).lt("mes", mes).order("mes", { ascending: false }).limit(1).maybeSingle();
-  if (anterior.error) throw new Error(anterior.error.message);
+  if (anterior.error) throw errorDeBaseDatos(anterior.error);
   if (!anterior.data) return;
   const filas = await db.from("presupuestos").select("categoria_id,monto_limite,categoria:categorias!inner(archivada,naturaleza)").eq("user_id", user.id).eq("mes", anterior.data.mes).eq("categoria.archivada", false);
-  if (filas.error) throw new Error(filas.error.message);
+  if (filas.error) throw errorDeBaseDatos(filas.error);
   const limites = filas.data.filter(p => {
     const c = p.categoria as unknown as { naturaleza: string | null };
     return !c.naturaleza || c.naturaleza === "egreso";
@@ -61,7 +62,7 @@ export async function copiarLimitesCompatibles(db: ClienteSupabase, mes: string)
 export async function fusionarCategoriasCompatibles(db: ClienteSupabase, origen: string, destino: string) {
   const user = await exigirUsuario(db);
   const cats = await db.from("categorias").select("*").eq("user_id", user.id).in("id", [origen, destino]);
-  if (cats.error) throw new Error(cats.error.message);
+  if (cats.error) throw errorDeBaseDatos(cats.error);
   const a = cats.data.find(c => c.id === origen), b = cats.data.find(c => c.id === destino);
   if (!a || !b || a.tipo !== b.tipo || a.archivada || b.archivada) throw new Error("Selecciona dos categorías activas del mismo tipo.");
   const [transacciones, recurrentes, presupuestos] = await Promise.all([
@@ -86,5 +87,5 @@ export async function fusionarCategoriasCompatibles(db: ClienteSupabase, origen:
       transacciones: transacciones.map(traslado), gastos_recurrentes: recurrentes.data.map(traslado),
     },
   });
-  if (guardado.error) throw new Error(guardado.error.message);
+  if (guardado.error) throw errorDeBaseDatos(guardado.error);
 }

@@ -19,7 +19,7 @@ export function useEscapeKey(activo: boolean, alCerrar: () => void): void {
     modales.add(id);
     let dialogo: HTMLElement | null = null;
     function ultimoDialogo() {
-      return Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter(el => el.getClientRects().length > 0).at(-1) ?? null;
+      return Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')).filter(el => el.getClientRects().length > 0).at(-1) ?? null;
     }
     const frame = requestAnimationFrame(() => {
       dialogo = ultimoDialogo();

@@ -8,7 +8,7 @@ function dbSimulada(categorias: object[], presupuestos: object[]) {
   const borrados: string[][] = [];
   const filtros: [string, string, unknown][] = [];
   const db = {
-    auth: { getUser: async () => ({ data: { user: { id: "propietario" } } }) },
+    auth: { getClaims: async () => ({ data: { claims: { sub: "propietario" } }, error: null }) },
     rpc: async (nombre: string, args: Record<string, unknown>) => { planes.push({ nombre, ...args }); return { data: {}, error: null }; },
     from(tabla: string) {
       let eliminando = false;

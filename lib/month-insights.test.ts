@@ -33,3 +33,10 @@ test("un saldo realmente insuficiente sigue visible como faltante", () => {
   assert.match(html, /Faltante/);
   assert.doesNotMatch(html, /Cubierto/);
 });
+
+test("un mes en contra sin saldo anterior no se presenta como neutro", () => {
+  const actual = { ...conArrastre, saldoInicial: -100, ingresos: 100, egresos: 300, balance: -200, saldoTotalDisponible: 50 };
+  const html = renderToStaticMarkup(createElement(MonthInsights, { actual }));
+  assert.match(html, /En contra/);
+  assert.doesNotMatch(html, /Sin cambio|A favor/);
+});

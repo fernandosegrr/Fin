@@ -5,9 +5,12 @@ import { esFechaISO, esMesCalendario, rangoDelMes } from "./dates";
 import { parsearMonto, redondearMonto } from "./format";
 
 test("no se guardan importes truncados o ambiguos", () => {
-  for (const valor of ["100abc", "1,000.00", "1.001", "1e3", "", "Infinity"]) assert.equal(Number.isNaN(parsearMonto(valor)), true, valor);
+  for (const valor of ["100abc", "1.001", "1e3", "", "Infinity", "1,00,000", "12,34.50", "0,500", "1,5000"]) assert.equal(Number.isNaN(parsearMonto(valor)), true, valor);
   assert.equal(parsearMonto(" 12,50 "), 12.5);
   assert.equal(parsearMonto("-12.50"), -12.5);
+  // La app muestra "$1,500.00": escribirlo igual no puede fallar.
+  assert.equal(parsearMonto("1,500"), 1500);
+  assert.equal(parsearMonto("1,234,567.89"), 1234567.89);
   assert.equal(redondearMonto(1.005), 1.01);
   assert.equal(redondearMonto(-1.005), -1.01);
 });

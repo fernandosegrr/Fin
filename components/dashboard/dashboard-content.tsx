@@ -1,52 +1,47 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { memo } from "react";
 import { BalanceResumen } from "@/components/balance-resumen";
-import { AnalyticsSummary } from "@/components/analytics-summary";
-import { PresupuestosProgreso } from "@/components/presupuestos-progreso";
 import { TransactionsSection } from "@/components/transactions-section";
-import { RecurringExpenses } from "@/components/recurring-expenses";
-import { MonthInsights } from "@/components/month-insights";
 import { SpendingFocus } from "../finance/spending-focus";
 import { QuickTemplates } from "../finance/quick-templates";
 import type { ValoresInicialesMovimiento } from "../finance/transaction-form";
-import { SavingsGoalCard } from "@/components/savings-goal-card";
 import { primerDiaDelMes, rangoDelMes, hoyISOEnMexico } from "@/lib/dates";
 import type { RecurringExpensesProps } from "@/components/recurring/use-recurring-expenses";
 import type { TabId } from "@/components/dashboard-navigation";
 import type { useDashboardData } from "./use-dashboard-data";
-import { AccountsSection } from "../finance/accounts-section";
+import {
+  AccountsSection, AnalyticsSummary, AsesorChat, FinancialCharts, MonthInsights, PresupuestosProgreso, RecurringExpenses, SavingsGoalCard,
+} from "./diferidos";
 import type { FiltrosLibro } from "@/lib/dashboard/ledger";
 import { formatearMonto } from "@/lib/format";
 import { calcularMargenRegistrado } from "@/lib/finance/planning";
+import { proximosPagos } from "@/lib/finance/upcoming";
+import { TopCategories, UpcomingPayments } from "../finance/home-cards";
 
 export type PlanSubTab = "analisis" | "presupuestos" | "pagos";
-
-const FinancialCharts = dynamic(() => import("../financial-charts").then(m => m.FinancialCharts), {
-  loading: () => <p role="status" className="p-6 text-[#5E7165]">Cargando gráficas…</p>,
-});
-const AsesorChat = dynamic(() => import("../asesor-chat").then(m => m.AsesorChat), {
-  loading: () => <p role="status" className="p-6 text-[#5E7165]">Abriendo asesor…</p>,
-});
 
 interface Props {
   tabActiva: TabId;
   planSubTab: PlanSubTab;
   onCambiarPlanSubTab: (sub: PlanSubTab) => void;
   asesorVisitado: boolean;
-  data: ReturnType<typeof useDashboardData>;
+  data: ReturnType<typeof useDashboardData>["datos"];
+  /** El encabezado ya anuncia otro mes, pero sus datos aún no llegan. */
+  mesDesfasado: boolean;
   registrarGastoRecurrente: RecurringExpensesProps["onRegistrarTransaccion"];
   onCambiarTab?: (tab: TabId) => void;
   onVerDetalle?: (filtros: FiltrosLibro) => void;
   onAbrirFormularioCon?: (valores: ValoresInicialesMovimiento) => void;
 }
 
-export function DashboardContent({
+export const DashboardContent = memo(function DashboardContent({
   tabActiva,
   planSubTab,
   onCambiarPlanSubTab,
   asesorVisitado,
   data,
+  mesDesfasado,
   registrarGastoRecurrente,
   onCambiarTab,
   onVerDetalle,
@@ -66,9 +61,26 @@ export function DashboardContent({
     balance.actual.mes,
     hoyISOEnMexico(),
   );
+  const pagos = proximosPagos(gastosRecurrentes, balance.actual.recurrentesCobrados, balance.actual.anio, balance.actual.mes, hoyISOEnMexico());
+
+  // Patrón de pestañas: las flechas cambian de vista y Tab sale del grupo.
+  function moverEntrePestanas(e: React.KeyboardEvent<HTMLButtonElement>) {
+    const paso = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!paso) return;
+    e.preventDefault();
+    const pestanas = Array.from(e.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const siguiente = pestanas[(pestanas.indexOf(e.currentTarget) + paso + pestanas.length) % pestanas.length];
+    siguiente.focus();
+    siguiente.click();
+  }
+
+  function irAPlan(sub: PlanSubTab) {
+    onCambiarPlanSubTab(sub);
+    onCambiarTab?.("plan");
+  }
 
   return (
-    <div id="contenido" tabIndex={-1} aria-busy={isPending} className="mt-1">
+    <div id="contenido" tabIndex={-1} aria-busy={isPending} className={`mt-1 dashboard-content${mesDesfasado ? " is-stale" : ""}`}>
       {/* Pestaña 1: INICIO */}
       {tabActiva === "inicio" && (
         <div className="space-y-4 animate-in fade-in duration-300">
@@ -87,6 +99,22 @@ export function DashboardContent({
               onGuardado={recargarDatos}
             />
           )}
+
+          <div className="home-grid">
+            {pagos && (
+              <UpcomingPayments
+                pagos={pagos}
+                disponible={balance.actual.saldoTotalDisponible}
+                hayRecurrentes={gastosRecurrentes.length > 0}
+                onVerPagos={() => irAPlan("pagos")}
+              />
+            )}
+            <TopCategories
+              categorias={balance.actual.egresosPorCategoria}
+              onVerCategoria={id => onVerDetalle?.({ ...periodo, categoriaId: id })}
+              onVerAnalisis={() => irAPlan("analisis")}
+            />
+          </div>
 
           {balance.actual.finanzas?.gastosDestino && (
             <SpendingFocus resumen={balance.actual.finanzas.gastosDestino} nombreMes={balance.actual.nombreMes} />
@@ -136,7 +164,9 @@ export function DashboardContent({
                   type="button"
                   role="tab"
                   aria-selected={planSubTab === id}
+                  tabIndex={planSubTab === id ? 0 : -1}
                   onClick={() => onCambiarPlanSubTab(id)}
+                  onKeyDown={moverEntrePestanas}
                   className="flex-1 sm:flex-initial"
                 >
                   {label}
@@ -151,7 +181,7 @@ export function DashboardContent({
               <FinancialCharts
                 egresosPorCategoria={balance.actual.egresosPorCategoria}
                 ingresosTotales={balance.actual.ingresos}
-                egresosTotales={balance.actual.finanzas?.consumo ?? balance.actual.egresos}
+                egresosTotales={balance.actual.egresos}
                 tendencia6Meses={balance.actual.finanzas?.tendencia6Meses}
                 comparativa={balance.actual.finanzas?.comparativaMesAnterior}
                 onVerCategoria={id => onVerDetalle?.({ ...periodo, categoriaId: id })}
@@ -160,7 +190,7 @@ export function DashboardContent({
                 egresosFijos={balance.actual.egresosFijos}
                 egresosVariables={balance.actual.egresosVariables}
                 egresosPorCategoria={balance.actual.egresosPorCategoria}
-                totalEgresos={balance.actual.finanzas?.consumo ?? balance.actual.egresos}
+                totalEgresos={balance.actual.egresos}
                 ingresosPorCliente={balance.actual.ingresosPorCliente}
                 anio={balance.actual.anio}
                 mes={balance.actual.mes}
@@ -239,4 +269,4 @@ export function DashboardContent({
       )}
     </div>
   );
-}
+});

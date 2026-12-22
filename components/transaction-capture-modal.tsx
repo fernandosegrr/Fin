@@ -6,6 +6,7 @@ import { CategoryManagerModal } from "./category-manager-modal";
 import type { Categoria, Cliente, TransaccionConCategoria } from "@/lib/types";
 import { useTransactionForm } from "./transactions/use-transaction-form";
 import type { DatosNuevaTransaccion } from "./transactions/types";
+import type { DashboardToast } from "./dashboard/use-dashboard-data";
 import type { CuentaFinanciera } from "@/lib/finance/types";
 import { AccountTransactionForm } from "./finance/transaction-form";
 
@@ -21,7 +22,7 @@ interface Props {
   onEliminar?: (id: string) => void;
   onCategoriasCambiadas?: () => void;
   cuentas?: CuentaFinanciera[];
-  onGuardado?: () => void;
+  onGuardado?: (aviso?: DashboardToast) => void;
 }
 
 export function TransactionCaptureModal(props: Props) {

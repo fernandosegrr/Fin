@@ -1,5 +1,4 @@
 import { errorDeBaseDatos } from "@/lib/dashboard/errors";
-import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { exigirUsuario, esErrorEsquemaClientes } from "@/lib/dashboard/shared";
 import type { Cliente } from "@/lib/types";
@@ -37,7 +36,6 @@ export async function crearCliente(nombreCrudo: string): Promise<Cliente> {
     .select("id, user_id, nombre")
     .single();
   if (error) throw errorDeBaseDatos(error);
-  revalidatePath("/dashboard");
   return data as Cliente;
 }
 
@@ -47,7 +45,6 @@ export async function eliminarCliente(id: string): Promise<void> {
   const user = await exigirUsuario(supabase);
   const { error } = await supabase.from("clientes").delete().eq("id", id).eq("user_id", user.id);
   if (error) throw errorDeBaseDatos(error);
-  revalidatePath("/dashboard");
 }
 
 // ─────────────────────────────────────────────

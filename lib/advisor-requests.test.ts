@@ -60,3 +60,11 @@ test("la misma acción conserva su clave aunque cambie el orden de los argumento
   assert.equal(await claveAccion(id, "registrar_movimiento", '{"monto":50,"categoria":"Café"}'), await claveAccion(id, "registrar_movimiento", '{"categoria":"Café","monto":50}'));
   assert.notEqual(await claveAccion(id, "registrar_movimiento", '{"monto":50}'), await claveAccion(id, "registrar_movimiento", '{"monto":500}'));
 });
+
+test("claveAccion tolera JSON malformado y genera un UUID determinista", async () => {
+  const id = crypto.randomUUID();
+  const c1 = await claveAccion(id, "registrar_movimiento", '{"monto": 50');
+  const c2 = await claveAccion(id, "registrar_movimiento", '{"monto": 50');
+  assert.match(c1, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  assert.equal(c1, c2);
+});

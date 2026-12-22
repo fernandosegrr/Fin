@@ -1,3 +1,4 @@
+import { errorDeBaseDatos } from "@/lib/dashboard/errors";
 import { createClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { obtenerCuentas } from "./accounts";
@@ -25,7 +26,7 @@ export async function buscarHistorialFinanciero(input: FiltrosLibro): Promise<{ 
     p_desde: input.desde || null, p_hasta: input.hasta || null, p_revision: Boolean(input.soloRevision),
     p_offset: Math.max(0, Math.trunc(input.offset || 0)), p_limite: Math.max(1, Math.min(1000, Math.trunc(input.limite || 50))),
   });
-  if (error) throw new Error(error.message);
+  if (error) throw errorDeBaseDatos(error);
   return data as { filas: ItemLibro[]; total: number };
 }
 

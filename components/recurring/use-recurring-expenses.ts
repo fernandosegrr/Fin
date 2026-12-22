@@ -1,7 +1,8 @@
 "use client";
 
-import { startTransition, useEffect, useRef, useMemo, useOptimistic, useState } from "react";
-import { parsearMonto, capitalizarPrimeraLetra } from "@/lib/format";
+import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
+import { errorDeMonto, parsearMonto } from "@/lib/format";
+import { centavos } from "@/lib/finance/ledger";
 import { hoyEnMexico, hoyISOEnMexico, nombreDelMes } from "@/lib/dates";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import type { CuentaFinanciera } from "@/lib/finance/types";
@@ -92,7 +93,7 @@ export function useRecurringExpenses({
 
   const hoy = hoyEnMexico();
   const esMesEnCurso = anio === hoy.anio && mes === hoy.mes;
-  const nombreMesVisto = capitalizarPrimeraLetra(nombreDelMes(anio, mes));
+  const nombreMesVisto = nombreDelMes(anio, mes);
 
   const [recurrentes, setRecurrentesOptimista] = useOptimistic<
     GastoRecurrente[],
@@ -108,21 +109,17 @@ export function useRecurringExpenses({
   const [procesando, setProcesando] = useState<Set<string>>(new Set());
   const bloqueadosRef = useRef(new Set<string>());
   const [registrados, setRegistrados] = useState(new Set<string>());
-  useEffect(() => {
-    setRegistrados(prev => {
-      const next = new Set(prev);
-      for (const id of recurrentesCobrados) next.delete(`${anio}-${mes}-${id}`);
-      return next.size === prev.size ? prev : next;
-    });
-  }, [anio, mes, recurrentesCobrados]);
+  // Solo cubre el hueco hasta la siguiente recarga: después manda el servidor, que también sabe si el pago se deshizo.
+  useEffect(() => setRegistrados(new Set()), [recurrentesCobrados]);
 
   async function agregarRecurrente(e: React.FormEvent) {
     e.preventDefault();
-    const monto = parsearMonto(montoTexto);
-    if (!nombre.trim() || !Number.isFinite(monto) || monto <= 0) {
-      setErrorForm("Ingresa un nombre y un monto válido.");
+    const problema = nombre.trim() ? errorDeMonto(montoTexto) : "Escribe un nombre para el pago.";
+    if (problema) {
+      setErrorForm(problema);
       return;
     }
+    const monto = parsearMonto(montoTexto);
     if (!categoriaId) {
       setErrorForm("Selecciona una categoría.");
       return;
@@ -226,9 +223,10 @@ export function useRecurringExpenses({
     }
   }
 
+  const categoriasArchivadas = new Set(categorias.filter(c => c.archivada).map(c => c.id));
   const categoriaEgresoDefault = categorias.find((c) => c.tipo === "egreso" && !c.archivada && (!c.naturaleza || c.naturaleza === "egreso"));
-  const totalProgramado = recurrentes.reduce((sum, rec) => sum + Number(rec.monto), 0);
-  const totalRegistrado = recurrentes.reduce((sum, rec) => sum + (cobradosEsteMes.has(rec.id) || registrados.has(`${anio}-${mes}-${rec.id}`) ? Number(rec.monto) : 0), 0);
+  const totalProgramado = recurrentes.reduce((sum, rec) => sum + centavos(rec.monto), 0) / 100;
+  const totalRegistrado = recurrentes.reduce((sum, rec) => sum + (cobradosEsteMes.has(rec.id) || registrados.has(`${anio}-${mes}-${rec.id}`) ? centavos(rec.monto) : 0), 0) / 100;
 
   return {
     modalAbierto, editando, nombre, setNombre, montoTexto, setMontoTexto, diaCobro, setDiaCobro,
@@ -236,6 +234,6 @@ export function useRecurringExpenses({
     porEliminar, setPorEliminar, solicitarEliminarRecurrente, confirmarEliminarRecurrente,
     abrirModalNuevo, abrirModalEditar, cerrarModalProgramar, agregarRecurrente,
     ejecutarCobro, cobradosEsteMes, recurrentes, procesando, registrados, nombreMesVisto,
-    esMesEnCurso, hoyDia, categoriaEgresoDefault, totalProgramado, totalRegistrado,
+    esMesEnCurso, hoyDia, categoriaEgresoDefault, totalProgramado, totalRegistrado, categoriasArchivadas,
   };
 }

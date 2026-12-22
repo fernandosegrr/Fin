@@ -9,7 +9,7 @@ import type { ClienteSupabase } from "@/lib/dashboard/shared";
 import { obtenerCuentas } from "@/lib/dashboard/accounts";
 import { acreditarRendimientosPendientes } from "@/lib/dashboard/returns-sync";
 import { exigirUsuario } from "@/lib/dashboard/shared";
-import { resumirLibro, naturalezaDe } from "@/lib/finance/ledger";
+import { centavos, resumirLibro, naturalezaDe } from "@/lib/finance/ledger";
 import { calcularRendimientosAutomaticosPendientes, estimarRendimientosPendientes } from "@/lib/finance/returns";
 import { calcularTendenciaYComparativa } from "@/lib/finance/trends";
 import type { CuentaFinanciera, FilaFinanciera } from "@/lib/finance/types";
@@ -238,10 +238,24 @@ async function obtenerBalanceMensualLegacy(
   };
 }
 
+export interface LibroDelMes { transacciones: FilaFinanciera[]; transferencias: Transferencia[] }
+
+/** Movimientos y traspasos vigentes desde el inicio hasta el cierre del mes: de ahí salen todos los saldos. */
+export async function leerLibro(anioTarget?: number, mesTarget?: number): Promise<LibroDelMes> {
+  const hoy = hoyEnMexico(); const anio = anioTarget ?? hoy.anio; const mes = mesTarget ?? hoy.mes;
+  if (!esMesCalendario(anio, mes)) throw new Error("Selecciona un mes válido entre 2000 y 2100.");
+  const db = await createClient(); const { finExclusivo } = rangoDelMes(anio, mes);
+  const [transacciones, transferencias] = await Promise.all([
+    traerTodasLasFilas<FilaFinanciera>((desde, hasta) => db.from("transacciones").select(SELECT_LISTA).is("eliminado_en", null).lt("fecha", finExclusivo).order("fecha", { ascending: false }).order("creado_en", { ascending: false }).order("id").range(desde, hasta), "No se pudo calcular el historial financiero completo"),
+    traerTodasLasFilas<Transferencia>((desde, hasta) => db.from("transferencias").select("*").is("eliminado_en", null).lt("fecha", finExclusivo).order("fecha", { ascending: false }).order("id").range(desde, hasta), "No se pudieron cargar los traspasos"),
+  ]);
+  return { transacciones, transferencias };
+}
+
 export async function obtenerBalanceMensual(
   anioTarget?: number,
   mesTarget?: number,
-  opciones?: { cuentasPreloaded?: CuentaFinanciera[]; sincronizarAutomaticos?: boolean },
+  opciones?: { cuentasPreloaded?: CuentaFinanciera[]; libroPreloaded?: LibroDelMes; sincronizarAutomaticos?: boolean },
 ): Promise<BalanceMensual> {
   const hoy = hoyEnMexico(); const anio = anioTarget ?? hoy.anio; const mes = mesTarget ?? hoy.mes;
   if (!esMesCalendario(anio, mes)) throw new Error("Selecciona un mes válido entre 2000 y 2100.");
@@ -257,10 +271,7 @@ export async function obtenerBalanceMensual(
       throw error;
     }
   }
-  const [filasIniciales, transferencias] = await Promise.all([
-    traerTodasLasFilas<FilaFinanciera>((desde, hasta) => db.from("transacciones").select(SELECT_LISTA).is("eliminado_en", null).lt("fecha", rango.finExclusivo).order("fecha", { ascending: false }).order("creado_en", { ascending: false }).order("id").range(desde, hasta), "No se pudo calcular el historial financiero completo"),
-    traerTodasLasFilas<Transferencia>((desde, hasta) => db.from("transferencias").select("*").is("eliminado_en", null).lt("fecha", rango.finExclusivo).order("fecha", { ascending: false }).order("id").range(desde, hasta), "No se pudieron cargar los traspasos"),
-  ]);
+  const { transacciones: filasIniciales, transferencias } = opciones?.libroPreloaded ?? await leerLibro(anio, mes);
 
   let filas = filasIniciales;
   let rendimientosAcreditados: { cantidad: number; montoNeto: number } | undefined;
@@ -285,7 +296,7 @@ export async function obtenerBalanceMensual(
   }
 
   const finanzas = resumirLibro(cuentas, filas, transferencias, rango.inicio, rango.finExclusivo);
-  const { tendencia6Meses, comparativaMesAnterior } = calcularTendenciaYComparativa(cuentas, filas, transferencias, anio, mes, 6);
+  const { tendencia6Meses, comparativaMesAnterior } = calcularTendenciaYComparativa(cuentas, filas, transferencias, anio, mes, 6, fechaHoy);
   finanzas.tendencia6Meses = tendencia6Meses;
   finanzas.comparativaMesAnterior = comparativaMesAnterior;
   const ultimoDia = new Date(`${rango.finExclusivo}T12:00:00Z`); ultimoDia.setUTCDate(ultimoDia.getUTCDate() - 1);
@@ -299,7 +310,7 @@ export async function obtenerBalanceMensual(
   };
   const ingresos = redondearMonto(finanzas.ingresosTrabajo + finanzas.apoyos + finanzas.rendimientosNetos);
   const egresos = redondearMonto(finanzas.consumo - finanzas.reembolsos);
-  const impuestoSeparado = delMes.filter(t => naturalezaDe(t) === "retencion").reduce((s, t) => s + aNumero(t.monto), 0);
+  const impuestoSeparado = delMes.filter(t => naturalezaDe(t) === "retencion").reduce((s, t) => s + centavos(t.monto), 0) / 100;
   return {
     actual: {
       anio, mes, nombreMes: nombreDelMes(anio, mes), ingresos, egresos,

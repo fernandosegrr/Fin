@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Pencil, Plus, Trash2, X, Zap } from "lucide-react";
-import { crearTransaccion } from "@/app/dashboard/actions";
+import { crearTransaccion, eliminarTransaccion } from "@/app/dashboard/actions";
 import { hoyISOEnMexico } from "@/lib/dates";
-import { formatearMonto, parsearMonto } from "@/lib/format";
+import { errorDeMonto, formatearMonto, parsearMonto } from "@/lib/format";
 import { naturalezaDe } from "@/lib/finance/ledger";
 import { DESTINOS_GASTO, etiquetasConDestino, NOMBRES_DESTINO, type DestinoGasto } from "@/lib/finance/spending";
 import type { CuentaFinanciera } from "@/lib/finance/types";
+import type { DashboardToast } from "@/components/dashboard/use-dashboard-data";
 import type { Categoria, TransaccionConCategoria } from "@/lib/types";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import type { ValoresInicialesMovimiento } from "./transaction-form";
@@ -30,7 +31,7 @@ interface Props {
   cuentas: CuentaFinanciera[];
   transacciones: TransaccionConCategoria[];
   onAbrirFormulario: (valores: ValoresInicialesMovimiento) => void;
-  onGuardado: (toast?: { texto: string; tipo?: "success" | "error" | "info" }) => void;
+  onGuardado: (toast?: DashboardToast) => void;
 }
 
 export function QuickTemplates({
@@ -140,12 +141,12 @@ export function QuickTemplates({
     }
     let montoNum: number | null = null;
     if (montoTexto.trim()) {
-      const parsed = parsearMonto(montoTexto);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        setErrorModal("El monto debe ser mayor a 0 o quedar vacío.");
+      const problema = errorDeMonto(montoTexto);
+      if (problema) {
+        setErrorModal(`${problema} También puedes dejarlo vacío.`);
         return;
       }
-      montoNum = parsed;
+      montoNum = parsearMonto(montoTexto);
     }
     const nueva: PlantillaRapida = {
       id: editandoId || crypto.randomUUID(),
@@ -191,7 +192,7 @@ export function QuickTemplates({
 
     setRegistrandoId(p.id);
     try {
-      await crearTransaccion({
+      const { id } = await crearTransaccion({
         categoria_id: cat.id,
         monto: p.monto,
         descripcion: p.nombre,
@@ -205,6 +206,15 @@ export function QuickTemplates({
       onGuardado({
         texto: `${p.nombre}: ${formatearMonto(p.monto)} registrado`,
         tipo: "success",
+        // Un toque registra dinero de verdad: un toque también debe poder quitarlo.
+        accion: {
+          etiqueta: "Deshacer",
+          ejecutar: () => {
+            eliminarTransaccion(id)
+              .then(() => onGuardado({ texto: `${p.nombre} ya no está registrado.`, tipo: "info" }))
+              .catch(err => onGuardado({ texto: err instanceof Error ? err.message : "No se pudo deshacer.", tipo: "error" }));
+          },
+        },
       });
     } catch (err) {
       onGuardado({
@@ -220,8 +230,6 @@ export function QuickTemplates({
     c => !c.archivada && c.tipo === tipo && (!c.naturaleza || c.naturaleza === tipo),
   );
 
-  if (!cargado) return null;
-
   return (
     <>
       <section className="finance-card p-4 sm:p-5" aria-label="Accesos rápidos">
@@ -229,13 +237,13 @@ export function QuickTemplates({
           <div className="flex items-center gap-2 min-w-0">
             <Zap size={16} className="text-[#286F50] shrink-0" />
             <h2 className="text-sm font-semibold text-[#1C3028] truncate">
-              {plantillas.length > 0 ? "Accesos rápidos" : "Frecuentes para registrar en 1 toque"}
+              {plantillas.length > 0 ? "Accesos rápidos" : "Registra en 1 toque"}
             </h2>
           </div>
           <button
             type="button"
             onClick={() => abrirCrear()}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#286F50] hover:underline shrink-0"
+            className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-[#286F50] hover:underline shrink-0"
           >
             <Plus size={14} /> Nuevo atajo
           </button>
@@ -246,7 +254,8 @@ export function QuickTemplates({
             Guarda tus gastos diarios (café, gasolina, comida) para registrarlos con un toque.
           </p>
         ) : (
-          <div className="mt-3 flex flex-wrap gap-2">
+          // Ocultos hasta leer los atajos guardados: ocupan su sitio sin que un toque registre el equivocado.
+          <div className={`mt-3 flex flex-wrap gap-2 ${cargado ? "" : "invisible"}`}>
             {visibles.map(p => {
               const cargando = registrandoId === p.id;
               return (
@@ -258,8 +267,8 @@ export function QuickTemplates({
                     type="button"
                     disabled={Boolean(registrandoId)}
                     onClick={() => void usarPlantilla(p)}
-                    title={p.monto ? `Registrar ${p.nombre} (${formatearMonto(p.monto)})` : `Abrir formulario con ${p.nombre}`}
-                    className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-[#1C3028] hover:bg-[#E7F1E8] transition-colors disabled:opacity-50"
+                    title={p.monto ? `Registrar ${p.nombre} ahora` : `Abrir formulario con ${p.nombre}`}
+                    className="flex min-h-11 items-center gap-2 px-3 py-2 text-xs font-medium text-[#1C3028] hover:bg-[#E7F1E8] transition-colors disabled:opacity-50"
                   >
                     {cargando ? <Loader2 size={13} className="animate-spin text-[#286F50]" /> : null}
                     <span className="truncate max-w-[140px]">{p.nombre}</span>
@@ -285,9 +294,9 @@ export function QuickTemplates({
                         paraQuien: p.paraQuien,
                       })
                     }
-                    className="px-2 py-2 border-l border-[#DCE4DB] text-[#7A897D] hover:text-[#286F50] hover:bg-[#E7F1E8]"
+                    className="flex min-h-11 min-w-11 items-center justify-center border-l border-[#DCE4DB] text-[#5E7165] hover:text-[#286F50] hover:bg-[#E7F1E8]"
                   >
-                    <Pencil size={12} />
+                    <Pencil size={14} />
                   </button>
                   {!p.sugerida && (
                     <button
@@ -295,9 +304,9 @@ export function QuickTemplates({
                       aria-label={`Quitar atajo ${p.nombre}`}
                       title="Quitar atajo"
                       onClick={() => persistir(plantillas.filter(x => x.id !== p.id))}
-                      className="px-2 py-2 border-l border-[#DCE4DB] text-[#7A897D] hover:text-[#AA524A] hover:bg-[#FCF0ED]"
+                      className="flex min-h-11 min-w-11 items-center justify-center border-l border-[#DCE4DB] text-[#5E7165] hover:text-[#AA524A] hover:bg-[#FCF0ED]"
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={14} />
                     </button>
                   )}
                 </div>

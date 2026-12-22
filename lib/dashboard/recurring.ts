@@ -1,8 +1,8 @@
-import { errorDeBaseDatos } from "@/lib/dashboard/errors";
-import { revalidatePath } from "next/cache";
+import { describirError, errorDeBaseDatos } from "@/lib/dashboard/errors";
+import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { hoyISOEnMexico } from "@/lib/dates";
-import { formatearMonto, redondearMonto } from "@/lib/format";
+import { formatearMonto, MONTO_MAXIMO, redondearMonto } from "@/lib/format";
 import { esMetodoPago, exigirUsuario, exigirCategoriaDelUsuario } from "@/lib/dashboard/shared";
 import { montoPositivo } from "@/lib/dashboard/validation";
 import { obtenerBalanceMensual } from "@/lib/dashboard/balance";
@@ -60,7 +60,6 @@ export async function crearGastoRecurrente(input: NuevoGastoRecurrente): Promise
 
   if (error) throw errorDeBaseDatos(error);
 
-  revalidatePath("/dashboard");
 }
 
 export async function actualizarGastoRecurrente(
@@ -96,7 +95,6 @@ export async function actualizarGastoRecurrente(
 
   if (error) throw errorDeBaseDatos(error);
 
-  revalidatePath("/dashboard");
 }
 
 export async function eliminarGastoRecurrente(id: string): Promise<void> {
@@ -113,7 +111,6 @@ export async function eliminarGastoRecurrente(id: string): Promise<void> {
 
   if (error) throw errorDeBaseDatos(error);
 
-  revalidatePath("/dashboard");
 }
 
 const NOMBRE_CATEGORIA_AJUSTE = "Ajuste de saldo";
@@ -161,7 +158,7 @@ export async function ajustarSaldo(
 ): Promise<ResultadoAjusteSaldo> {
   try {
     if (!esMetodoPago(metodo)) return { ok: false, error: "El método de pago no es válido." };
-    if (!Number.isFinite(saldoObjetivo)) return { ok: false, error: "Ingresa un saldo válido." };
+    if (!Number.isFinite(saldoObjetivo) || Math.abs(saldoObjetivo) > MONTO_MAXIMO) return { ok: false, error: "Ingresa un saldo válido." };
 
     const supabase = await createClient();
     const user = await exigirUsuario(supabase);
@@ -184,12 +181,13 @@ export async function ajustarSaldo(
       metodo_pago: metodo,
       naturaleza: diferencia > 0 ? "ajuste_entrada" : "ajuste_salida",
     });
-    if (error) return { ok: false, error: error.message };
+    if (error) throw errorDeBaseDatos(error);
 
-    revalidatePath("/dashboard");
     return { ok: true, diferencia };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "No se pudo ajustar el saldo." };
+    unstable_rethrow(err);
+    if (!describirError(err).esperado) console.error("Error guardando datos financieros:", err);
+    return { ok: false, error: describirError(err).mensaje };
   }
 }
 

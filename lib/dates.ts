@@ -92,6 +92,11 @@ export function formatearFechaCorta(fechaISO: string): string {
   return `${dia} ${MESES_CORTOS[mes - 1]}`;
 }
 
+/** Con año: para metas y registros que pueden no ser de este año. */
+export function formatearFechaLarga(fechaISO: string): string {
+  return `${formatearFechaCorta(fechaISO)} ${fechaISO.slice(0, 4)}`;
+}
+
 /** Año/mes de calendario (1-12). Rechaza basura que llegue del cliente. */
 export function esMesCalendario(anio: number, mes: number): boolean {
   return (

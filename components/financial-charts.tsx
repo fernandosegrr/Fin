@@ -16,6 +16,7 @@ import {
 import { PieChart as PieIcon, BarChart3, TrendingUp } from "lucide-react";
 import { SpotlightCard } from "@/components/react-bits/SpotlightCard";
 import { formatearMonto } from "@/lib/format";
+import { etiquetaComparacion, porcentajeConSigno } from "@/lib/finance/month-status";
 import type { EgresoPorCategoria } from "@/lib/types";
 import type { ComparativaMesAnterior, PuntoTendencia6Meses } from "@/lib/finance/trends";
 
@@ -37,6 +38,31 @@ const PALETTE = [
   "#758F66",
   "#746F98",
 ];
+
+const ESTILO_TOOLTIP = {
+  backgroundColor: "var(--surface)",
+  borderColor: "var(--line)",
+  borderRadius: "12px",
+  color: "var(--ink)",
+  fontSize: "12px",
+};
+
+function enMiles(valor: number): string {
+  if (Math.abs(valor) >= 1_000_000) return `${Math.round(valor / 100_000) / 10}M`;
+  if (Math.abs(valor) >= 1000) return `${Math.round(valor / 100) / 10}k`;
+  return String(valor);
+}
+
+function Comparacion({ titulo, delta, previo, alCorte, subirEsBueno = false }: { titulo: string; delta: number | null; previo: number; alCorte: boolean; subirEsBueno?: boolean }) {
+  const color = !delta ? "text-[#1C3028]" : delta > 0 === subirEsBueno ? "text-[#286F50]" : "text-[#AA524A]";
+  return (
+    <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3">
+      <span className="text-[#5E7165] block">{titulo}</span>
+      <strong className={`mt-1 block text-lg font-bold tabular-nums ${color}`}>{delta === null ? "Sin datos previos" : porcentajeConSigno(delta)}</strong>
+      <span className="text-[#5E7165]">{alCorte ? "A esta altura iban " : "El mes cerró en "}<span className="money-value">{formatearMonto(previo)}</span></span>
+    </div>
+  );
+}
 
 export function FinancialCharts({
   egresosPorCategoria,
@@ -62,7 +88,7 @@ export function FinancialCharts({
 
   const barData = [
     { name: "Ingresos", monto: ingresosTotales, fill: "#2B7353" },
-    { name: "Consumo", monto: egresosTotales, fill: "#B8675D" },
+    { name: "Gastos", monto: egresosTotales, fill: "#B8675D" },
   ];
 
   const tabActual = activeTab === "trend" && !tieneTendencia ? "pie" : activeTab;
@@ -70,7 +96,6 @@ export function FinancialCharts({
   return (
     <section className="mt-4">
       <SpotlightCard
-        spotlightColor="#C8DCCB"
         className="bg-white border border-[#DCE4DB] p-5 sm:p-7 rounded-3xl shadow-xl shadow-black/5"
       >
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
@@ -89,13 +114,15 @@ export function FinancialCharts({
                 {tabActual === "trend"
                   ? "Tendencia de últimos 6 meses"
                   : tabActual === "pie"
-                    ? "Consumo por categoría"
-                    : "Ingresos y consumo del mes"}
+                    ? "Compras por categoría"
+                    : "Ingresos y gastos del mes"}
               </h3>
               <p className="text-xs text-[#5E7165] mt-0.5">
                 {tabActual === "trend"
                   ? "Evolución mensual de ingresos, gastos y ahorro"
-                  : "Compras del periodo; reembolsos y ahorro separados"}
+                  : tabActual === "pie"
+                    ? "Compras del periodo, sin descontar reembolsos"
+                    : "Reembolsos ya descontados; el ahorro va aparte"}
               </p>
             </div>
           </div>
@@ -106,7 +133,7 @@ export function FinancialCharts({
                 type="button"
                 onClick={() => setActiveTab("trend")}
                 aria-pressed={tabActual === "trend"}
-                className={`px-3 py-1.5 font-bold rounded-lg transition-all ${
+                className={`min-h-10 px-3 py-1.5 font-bold rounded-lg transition-all ${
                   tabActual === "trend"
                     ? "bg-[#EDF5EF] text-[#286F50] shadow-sm"
                     : "text-[#5E7165] hover:text-[#1C3028]"
@@ -119,7 +146,7 @@ export function FinancialCharts({
               type="button"
               onClick={() => setActiveTab("pie")}
               aria-pressed={tabActual === "pie"}
-              className={`px-3 py-1.5 font-bold rounded-lg transition-all ${
+              className={`min-h-10 px-3 py-1.5 font-bold rounded-lg transition-all ${
                 tabActual === "pie"
                   ? "bg-[#EDF5EF] text-[#286F50] shadow-sm"
                   : "text-[#5E7165] hover:text-[#1C3028]"
@@ -131,7 +158,7 @@ export function FinancialCharts({
               type="button"
               onClick={() => setActiveTab("bar")}
               aria-pressed={tabActual === "bar"}
-              className={`px-3 py-1.5 font-bold rounded-lg transition-all ${
+              className={`min-h-10 px-3 py-1.5 font-bold rounded-lg transition-all ${
                 tabActual === "bar"
                   ? "bg-[#EDF5EF] text-[#286F50] shadow-sm"
                   : "text-[#5E7165] hover:text-[#1C3028]"
@@ -145,50 +172,31 @@ export function FinancialCharts({
         {tabActual === "trend" ? (
           <div className="space-y-4">
             {comparativa && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3">
-                  <span className="text-[#5E7165] block">Ingresos vs {comparativa.nombreMesAnterior}</span>
-                  <strong className="text-sm font-bold text-[#1C3028] money-value mt-1 block">
-                    {formatearMonto(comparativa.ingresosAnterior)}
-                    {comparativa.deltaIngresosPct !== null && (
-                      <span className={`ml-2 text-xs ${comparativa.deltaIngresosPct >= 0 ? "text-[#286F50]" : "text-[#AA524A]"}`}>
-                        ({comparativa.deltaIngresosPct >= 0 ? `+${comparativa.deltaIngresosPct}%` : `${comparativa.deltaIngresosPct}%`})
-                      </span>
-                    )}
-                  </strong>
-                </div>
-                <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3">
-                  <span className="text-[#5E7165] block">Gastos vs {comparativa.nombreMesAnterior}</span>
-                  <strong className="text-sm font-bold text-[#1C3028] money-value mt-1 block">
-                    {formatearMonto(comparativa.gastosAnterior)}
-                    {comparativa.deltaGastosPct !== null && (
-                      <span className={`ml-2 text-xs ${comparativa.deltaGastosPct <= 0 ? "text-[#286F50]" : "text-[#AA524A]"}`}>
-                        ({comparativa.deltaGastosPct >= 0 ? `+${comparativa.deltaGastosPct}%` : `${comparativa.deltaGastosPct}%`})
-                      </span>
-                    )}
-                  </strong>
-                </div>
-                <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3">
-                  <span className="text-[#5E7165] block">Rendimientos mes anterior</span>
-                  <strong className="text-sm font-bold text-[#286F50] money-value mt-1 block">
-                    +{formatearMonto(comparativa.rendimientoAnterior)}
-                  </strong>
-                </div>
+              <div className={`grid grid-cols-1 gap-2.5 text-xs ${comparativa.rendimientoAnterior > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                <Comparacion titulo={`Ingresos ${etiquetaComparacion(comparativa)}`} delta={comparativa.deltaIngresosPct} previo={comparativa.ingresosAnteriorAlCorte ?? comparativa.ingresosAnterior} alCorte={Boolean(comparativa.diaCorte)} subirEsBueno />
+                <Comparacion titulo={`Gastos ${etiquetaComparacion(comparativa)}`} delta={comparativa.deltaGastosPct} previo={comparativa.gastosAnteriorAlCorte ?? comparativa.gastosAnterior} alCorte={Boolean(comparativa.diaCorte)} />
+                {comparativa.rendimientoAnterior > 0 && (
+                  <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3">
+                    <span className="text-[#5E7165] block">Rendimientos de {comparativa.nombreMesAnterior.toLowerCase()}</span>
+                    <strong className="text-sm font-bold text-[#286F50] money-value mt-1 block">+{formatearMonto(comparativa.rendimientoAnterior)}</strong>
+                  </div>
+                )}
               </div>
             )}
 
-            <div className="h-64 w-full pt-2">
+            <div className="h-64 w-full pt-2" role="img" aria-label={`Ingresos y gastos por mes: ${tendencia6Meses.map(p => `${p.nombreMes}, ingresos ${formatearMonto(p.ingresos)} y gastos ${formatearMonto(p.gastos)}`).join("; ")}.`}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={tendencia6Meses} margin={{ top: 10, right: 10, left: 4, bottom: 0 }}>
-                  <XAxis dataKey="etiquetaCorta" stroke="#6b7d70" fontSize={12} tickLine={false} />
+                  <XAxis dataKey="etiquetaCorta" stroke="var(--ink-muted)" fontSize={12} tickLine={false} />
                   <YAxis
-                    stroke="#6b7d70"
+                    stroke="var(--ink-muted)"
                     fontSize={12}
                     tickLine={false}
                     width={46}
-                    tickFormatter={(value: number) => (value >= 1000 ? `${Math.round(value / 1000)}k` : String(value))}
+                    tickFormatter={enMiles}
                   />
                   <Tooltip
+                    cursor={{ fill: "var(--accent-soft)" }}
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     content={({ active, payload }: any) => {
                       if (!active || !payload?.length) return null;
@@ -207,8 +215,8 @@ export function FinancialCharts({
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: "12px" }} />
-                  <Bar dataKey="ingresos" name="Ingresos" fill="#2B7353" radius={[8, 8, 0, 0]} maxBarSize={26} />
-                  <Bar dataKey="gastos" name="Gastos" fill="#B8675D" radius={[8, 8, 0, 0]} maxBarSize={26} />
+                  <Bar dataKey="ingresos" name="Ingresos" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={26} animationDuration={350} />
+                  <Bar dataKey="gastos" name="Gastos" fill="var(--danger)" radius={[4, 4, 0, 0]} maxBarSize={26} animationDuration={350} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -216,7 +224,7 @@ export function FinancialCharts({
         ) : tabActual === "pie" ? (
           todasCategorias.length === 0 ? (
             <div className="flex h-48 items-center justify-center text-xs text-[#5E7165]">
-              No hay egresos registrados en este periodo.
+              No hay gastos registrados en este periodo.
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-5">
@@ -231,6 +239,7 @@ export function FinancialCharts({
                       outerRadius={92}
                       paddingAngle={3}
                       stroke="none"
+                      animationDuration={350}
                       dataKey="value"
                     >
                       {pieData.map((_, index) => (
@@ -240,13 +249,8 @@ export function FinancialCharts({
                     <Tooltip
                       // eslint-disable-next-line @typescript-eslint/no-explicit-any
                       formatter={(val: any) => [formatearMonto(Number(val) || 0), "Monto"]}
-                      contentStyle={{
-                        backgroundColor: "#ffffff",
-                        borderColor: "#dce4db",
-                        borderRadius: "12px",
-                        color: "#1c3028",
-                        fontSize: "12px",
-                      }}
+                      contentStyle={ESTILO_TOOLTIP}
+                      itemStyle={{ color: "var(--ink)" }}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -269,7 +273,7 @@ export function FinancialCharts({
                           <span className="truncate text-[#263D33] font-medium">{entry.nombre}</span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[#5E7165]">{pct}%</span>
+                          <span className="text-[#5E7165]">{pct < 1 ? "<1" : pct}%</span>
                           <span className="font-semibold text-[#1C3028] tabular-nums money-value">
                             {formatearMonto(entry.monto)}
                           </span>
@@ -288,26 +292,23 @@ export function FinancialCharts({
           <div className="h-56 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={barData} margin={{ top: 10, right: 10, left: 8, bottom: 0 }}>
-                <XAxis dataKey="name" stroke="#6b7d70" fontSize={12} tickLine={false} />
+                <XAxis dataKey="name" stroke="var(--ink-muted)" fontSize={12} tickLine={false} />
                 <YAxis
-                  stroke="#6b7d70"
+                  stroke="var(--ink-muted)"
                   fontSize={12}
                   tickLine={false}
                   width={42}
-                  tickFormatter={(value: number) => (value >= 1000 ? `${Math.round(value / 1000)}k` : String(value))}
+                  tickFormatter={enMiles}
                 />
                 <Tooltip
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   formatter={(val: any) => [formatearMonto(Number(val) || 0), "Monto"]}
-                  contentStyle={{
-                    backgroundColor: "#ffffff",
-                    borderColor: "#dce4db",
-                    borderRadius: "12px",
-                    color: "#1c3028",
-                    fontSize: "12px",
-                  }}
+                  contentStyle={ESTILO_TOOLTIP}
+                  itemStyle={{ color: "var(--ink)" }}
+                  labelStyle={{ color: "var(--ink)" }}
+                  cursor={{ fill: "var(--accent-soft)" }}
                 />
-                <Bar dataKey="monto" radius={[12, 12, 0, 0]} barSize={44}>
+                <Bar dataKey="monto" radius={[4, 4, 0, 0]} barSize={44} animationDuration={350}>
                   {barData.map((entry, index) => (
                     <Cell key={`cell-bar-${index}`} fill={entry.fill} />
                   ))}

@@ -5,7 +5,7 @@ import { Search, X, Loader2, ArrowUpRight, ArrowDownRight, ArrowRightLeft, Slide
 import { actualizarTransferencia, eliminarTransferencia } from "@/app/dashboard/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatearFechaCorta } from "@/lib/dates";
-import { formatearMonto, parsearMonto } from "@/lib/format";
+import { errorDeMonto, formatearMonto, parsearMonto } from "@/lib/format";
 import type { Categoria, Cliente, MetodoPago, TransaccionConCategoria, Transferencia } from "@/lib/types";
 import { useHistorySearch } from "./finance/use-ledger-search";
 import { NATURALEZAS, NOMBRES_NATURALEZA, type CuentaFinanciera } from "@/lib/finance/types";
@@ -354,6 +354,8 @@ function EditarTraspasoModal({
       const a = cuentas.find(c => c.id === origenId);
       const b = cuentas.find(c => c.id === destinoId);
       if (!a || !b || a.id === b.id) throw new Error("Selecciona dos cuentas distintas.");
+      const problema = errorDeMonto(monto);
+      if (problema) throw new Error(problema);
       await actualizarTransferencia(traspaso.id, {
         cuenta_origen_id: a.id,
         cuenta_destino_id: b.id,

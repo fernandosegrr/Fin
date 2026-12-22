@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useOptimistic, useState, useMemo } from "react";
+import { startTransition, useEffect, useOptimistic, useState, useMemo } from "react";
 import { crearTransaccion, actualizarTransaccion, eliminarTransaccion, crearCliente } from "@/app/dashboard/actions";
 import { hoyISOEnMexico } from "@/lib/dates";
 import { formatearMonto } from "@/lib/format";
@@ -17,6 +17,7 @@ interface Options {
 
 type TransaccionOptimista = TransaccionConCategoria & { pendiente?: boolean };
 let contadorOptimista = 0;
+const CLAVE_FILTROS = "finanzas:filtros-movimientos-v1";
 
 export function useTransactions({ initialTransacciones, categorias, clientes, onTransaccionCambiada }: Options) {
   const [modalCapturaAbierto, setModalCapturaAbierto] = useState(false);
@@ -28,6 +29,35 @@ export function useTransactions({ initialTransacciones, categorias, clientes, on
   const [filtroTipo, setFiltroTipo] = useState<"todos" | "ingreso" | "egreso">("todos");
   const [filtroMetodo, setFiltroMetodo] = useState<"todos" | MetodoPago>("todos");
   const [filtroCuentaId, setFiltroCuentaId] = useState<string>("");
+
+  // La sección se vuelve a montar en cada mes: tipo y cuenta se conservan durante la sesión.
+  const [filtrosLeidos, setFiltrosLeidos] = useState(false);
+  useEffect(() => {
+    try {
+      const guardado = JSON.parse(sessionStorage.getItem(CLAVE_FILTROS) ?? "{}");
+      if (guardado.tipo === "ingreso" || guardado.tipo === "egreso") setFiltroTipo(guardado.tipo);
+      if (typeof guardado.cuentaId === "string") setFiltroCuentaId(guardado.cuentaId);
+    } catch {
+      // Sin almacenamiento, los filtros simplemente empiezan vacíos.
+    }
+    setFiltrosLeidos(true);
+  }, []);
+  useEffect(() => {
+    if (!filtrosLeidos) return;
+    try {
+      sessionStorage.setItem(CLAVE_FILTROS, JSON.stringify({ tipo: filtroTipo, cuentaId: filtroCuentaId }));
+    } catch {
+      // No poder recordarlos no debe impedir filtrar.
+    }
+  }, [filtrosLeidos, filtroTipo, filtroCuentaId]);
+
+  const hayFiltros = Boolean(busqueda.trim() || filtroTipo !== "todos" || filtroMetodo !== "todos" || filtroCuentaId);
+  function limpiarFiltros() {
+    setBusqueda("");
+    setFiltroTipo("todos");
+    setFiltroMetodo("todos");
+    setFiltroCuentaId("");
+  }
 
   const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
 
@@ -193,7 +223,7 @@ export function useTransactions({ initialTransacciones, categorias, clientes, on
   return {
     modalCapturaAbierto, setModalCapturaAbierto, modalCategoriasAbierto, setModalCategoriasAbierto,
     transaccionAEditar, busqueda, setBusqueda, filtroTipo, setFiltroTipo, filtroMetodo, setFiltroMetodo,
-    filtroCuentaId, setFiltroCuentaId,
+    filtroCuentaId, setFiltroCuentaId, hayFiltros, limpiarFiltros,
     errorEnvio, transacciones, transaccionesFiltradas, manejarEnvio, manejarEliminar, abrirEdicion, abrirNuevo,
   };
 }

@@ -1,7 +1,7 @@
 import { reintentarLectura } from "@/lib/supabase/retry";
 import { obtenerCuentas } from "@/lib/dashboard/accounts";
-import { obtenerBalanceMensual } from "@/lib/dashboard/balance";
-import { obtenerPresupuestosConCategorias } from "@/lib/dashboard/budgets";
+import { leerLibro, obtenerBalanceMensual } from "@/lib/dashboard/balance";
+import { obtenerLimitesDelMes, obtenerPresupuestosConCategorias } from "@/lib/dashboard/budgets";
 import { obtenerCategorias } from "@/lib/dashboard/categories";
 import { obtenerGastosRecurrentes } from "@/lib/dashboard/recurring";
 import { obtenerClientes } from "@/lib/dashboard/clients";
@@ -21,9 +21,10 @@ export interface DatosDashboard {
 
 /**
  * Carga unificada de TODO el estado del dashboard en una sola Server Action.
- * Respeta el límite de 6 conexiones salientes simultáneas de Cloudflare Workers
- * agrupando lecturas en etapas de <= 5 subrequests y reutilizando cuentas,
- * categorías y transacciones en memoria para evitar consultas duplicadas.
+ * Nada de lo que se lee depende de otra lectura, así que todo sale en una tanda
+ * y el tiempo total es el de la consulta más lenta. Cloudflare Workers admite 6
+ * conexiones salientes a la vez: las dos lecturas más ligeras esperan a que
+ * termine otra en lugar de abrir la séptima y la octava.
  */
 export async function obtenerDatosDashboard(
   anioTarget?: number,
@@ -38,8 +39,7 @@ export async function obtenerDatosDashboard(
     }
   }
 
-  // Etapa 1 (5 conexiones paralelas): catálogos y configuración base.
-  const [cuentas, categorias, gastosRecurrentes, clientes, meta] = await Promise.all([
+  const [cuentas, libro, limites, [categorias, clientes], [gastosRecurrentes, meta]] = await Promise.all([
     cargar("cuentas", () =>
       obtenerCuentas().catch(error => {
         if (/cuentas_financieras.*(?:schema cache|does not exist)|could not find.*cuentas_financieras/i.test(String(error))) {
@@ -48,27 +48,29 @@ export async function obtenerDatosDashboard(
         throw error;
       }),
     ),
-    cargar("categorias", obtenerCategorias),
-    cargar("gastos recurrentes", obtenerGastosRecurrentes),
-    cargar("clientes", obtenerClientes),
-    cargar("meta de ahorro", obtenerMetaAhorro),
+    // El fallo se guarda en vez de lanzarse: sin cuentas (esquema anterior) el libro no se usa.
+    cargar("movimientos", () => leerLibro(anioTarget, mesTarget)).then(valor => ({ valor }), (error: unknown) => ({ error })),
+    cargar("limites", () => obtenerLimitesDelMes(anioTarget, mesTarget)),
+    (async () => [await cargar("categorias", obtenerCategorias), await cargar("clientes", obtenerClientes)] as const)(),
+    (async () => [await cargar("gastos recurrentes", obtenerGastosRecurrentes), await cargar("meta de ahorro", obtenerMetaAhorro)] as const)(),
   ]);
+  if (cuentas && "error" in libro) throw libro.error;
 
-  // Etapa 2 (2 conexiones paralelas): libro completo + sincronización de rendimientos en memoria/delta.
+  // Desde aquí solo se calcula en memoria, salvo que haya rendimientos por acreditar.
   const balance = await cargar("balance", () =>
     obtenerBalanceMensual(anioTarget, mesTarget, {
       cuentasPreloaded: cuentas ?? undefined,
+      libroPreloaded: cuentas && "valor" in libro ? libro.valor : undefined,
       sincronizarAutomaticos: !anioTarget && !mesTarget,
     }),
   );
-
-  // Etapa 3 (1 sola consulta): presupuestos reutilizando categorías y transacciones del mes.
   const presupuestos = await cargar("presupuestos", () =>
     obtenerPresupuestosConCategorias(
       anioTarget,
       mesTarget,
       categorias,
       balance.actual.finanzas ? balance.actual.transacciones : undefined,
+      limites,
     ),
   );
 

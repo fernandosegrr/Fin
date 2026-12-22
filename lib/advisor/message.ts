@@ -1,21 +1,52 @@
 import { createClient } from "@/lib/supabase/server";
 import { esMesCalendario, hoyEnMexico } from "@/lib/dates";
 import { obtenerDatosDashboard } from "@/lib/dashboard/dashboard";
-import { COOLDOWN_MENSAJE_MS, MAX_CARACTERES_MENSAJE, MAX_ITERACIONES_TOOL, MAX_MENSAJES_POR_HORA, MAX_NOTAS_MEMORIA, MENSAJES_CONTEXTO_MODELO } from "./config";
+import {
+  COOLDOWN_MENSAJE_MS,
+  MAX_CARACTERES_MENSAJE,
+  MAX_ITERACIONES_TOOL,
+  MAX_MENSAJES_POR_HORA,
+  MAX_NOTAS_MEMORIA,
+  MENSAJES_CONTEXTO_MODELO,
+} from "./config";
 import { obtenerTendenciaMensual } from "./trend";
 import { construirSystemPrompt } from "./prompt";
 import { llamarOpenAI, type MensajeOpenAI } from "./openai";
 import {
   ejecutarEditarMovimiento,
   ejecutarEliminarMovimiento,
+  ejecutarEliminarNotaMemoria,
   ejecutarGuardarNotaMemoria,
   ejecutarRegistrarMovimiento,
 } from "./tools";
 import { textoDeError } from "./utils";
 import type { ResultadoMensajeAsesor } from "./types";
 import type { MensajeAsesor } from "@/lib/types";
-import { consultarMovimientosFinancieros, ejecutarHerramientaFinanciera, TOOLS_FINANCIERAS_MUTANTES } from "./finance-tools";
+import {
+  consultarMovimientosFinancieros,
+  ejecutarHerramientaFinanciera,
+  TOOLS_FINANCIERAS_MUTANTES,
+} from "./finance-tools";
 import { claveAccion, guardarAcciones, iniciarSolicitud, resumenAcciones, type AccionAsesor } from "./requests";
+
+const ETIQUETAS_PROGRESO: Record<string, string> = {
+  consultar_movimientos: "Buscando en tu historial de movimientos…",
+  consultar_resumen_financiero: "Calculando resumen financiero completo…",
+  registrar_movimiento: "Registrando movimiento…",
+  editar_movimiento: "Editando movimiento…",
+  eliminar_movimiento: "Eliminando movimiento…",
+  registrar_traspaso: "Registrando traspaso entre cuentas…",
+  registrar_rendimiento: "Registrando rendimiento…",
+  configurar_rendimiento_automatico: "Actualizando rendimientos automáticos…",
+  crear_categoria: "Creando categoría…",
+  guardar_presupuesto: "Guardando presupuesto…",
+  guardar_meta: "Actualizando meta de ahorro…",
+  marcar_recurrente_pagado: "Registrando pago recurrente…",
+  crear_gasto_recurrente: "Guardando suscripción o pago fijo…",
+  reclasificar_movimientos: "Reclasificando movimientos…",
+  guardar_nota_memoria: "Guardando nota en memoria…",
+  eliminar_nota_memoria: "Actualizando tu memoria…",
+};
 
 export async function enviarMensajeAsesor(
   contenidoCrudo: string,
@@ -26,19 +57,30 @@ export async function enviarMensajeAsesor(
   return ejecutarMensaje(contenidoCrudo, anioVista, mesVista, solicitudId || crypto.randomUUID());
 }
 
-export async function enviarMensajeAsesorConProgreso(contenido: string, anio: number, mes: number, solicitudId: string, progreso: (estado: string) => void) {
+export async function enviarMensajeAsesorConProgreso(
+  contenido: string,
+  anio: number,
+  mes: number,
+  solicitudId: string,
+  progreso: (estado: string) => void,
+) {
   return ejecutarMensaje(contenido, anio, mes, solicitudId, progreso);
 }
 
-async function ejecutarMensaje(contenidoCrudo: string, anioVista: number | undefined, mesVista: number | undefined, solicitudId: string, progreso?: (estado: string) => void): Promise<ResultadoMensajeAsesor> {
+async function ejecutarMensaje(
+  contenidoCrudo: string,
+  anioVista: number | undefined,
+  mesVista: number | undefined,
+  solicitudId: string,
+  progreso?: (estado: string) => void,
+): Promise<ResultadoMensajeAsesor> {
   const ejecucion = { propia: false };
   let resultado: ResultadoMensajeAsesor;
   try {
     resultado = await enviarMensajeAsesorInterno(contenidoCrudo, anioVista, mesVista, solicitudId, ejecucion, progreso);
   } catch (err) {
     // Última red de seguridad: nada debe salir de aquí como excepción, o
-    // Next.js lo redacta en producción y el usuario pierde el detalle real
-    // (ver el comentario de ResultadoMensajeAsesor arriba).
+    // Next.js lo redacta en producción y el usuario pierde el detalle real.
     console.error("Error en enviarMensajeAsesor:", err);
     resultado = { ok: false, error: textoDeError(err, "No se pudo obtener respuesta del asesor.") };
   }
@@ -47,9 +89,20 @@ async function ejecutarMensaje(contenidoCrudo: string, anioVista: number | undef
       const db = await createClient();
       const r = await db.from("solicitudes_asesor").select("acciones").eq("id", solicitudId).maybeSingle();
       const acciones = (r.data?.acciones || []) as AccionAsesor[];
-      if (acciones.some(a => a.estado !== "fallida")) resultado = { ...resultado, datosModificados: true, error: `${resultado.error}\n\n${resumenAcciones(acciones)}\n\nRevisa los movimientos actualizados antes de repetir una acción.` };
-      await db.from("solicitudes_asesor").update({ estado: "error", actualizado_en: new Date().toISOString() }).eq("id", solicitudId);
-    } catch { /* La solicitud persiste; un reintento no reejecuta un proceso pendiente. */ }
+      if (acciones.some((a) => a.estado !== "fallida")) {
+        resultado = {
+          ...resultado,
+          datosModificados: true,
+          error: `${resultado.error}\n\n${resumenAcciones(acciones)}\n\nRevisa los movimientos actualizados antes de repetir una acción.`,
+        };
+      }
+      await db
+        .from("solicitudes_asesor")
+        .update({ estado: "error", actualizado_en: new Date().toISOString() })
+        .eq("id", solicitudId);
+    } catch {
+      /* La solicitud persiste; un reintento no reejecuta un proceso pendiente. */
+    }
   }
   return resultado;
 }
@@ -86,6 +139,7 @@ async function enviarMensajeAsesorInterno(
     supabase
       .from("mensajes_asesor")
       .select("creado_en")
+      .eq("user_id", user.id)
       .eq("rol", "usuario")
       .order("creado_en", { ascending: false })
       .limit(1)
@@ -93,6 +147,7 @@ async function enviarMensajeAsesorInterno(
     supabase
       .from("mensajes_asesor")
       .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
       .eq("rol", "usuario")
       .gte("creado_en", haceUnaHora),
   ]);
@@ -112,39 +167,57 @@ async function enviarMensajeAsesorInterno(
     }
   }
 
-  // El asesor razona sobre el mes que el usuario tiene ABIERTO, no sobre el
-  // mes de hoy: si está revisando julio y pregunta "¿cómo voy este mes?",
-  // antes se le contestaba con las cifras de septiembre.
+  // El asesor razona sobre el mes que el usuario tiene ABIERTO, no sobre el mes de hoy.
   const hoy = hoyEnMexico();
   const anio = esMesCalendario(anioVista ?? 0, mesVista ?? 0) ? anioVista! : hoy.anio;
   const mes = esMesCalendario(anioVista ?? 0, mesVista ?? 0) ? mesVista! : hoy.mes;
   const esMesEnCurso = anio === hoy.anio && mes === hoy.mes;
 
-  // Se guarda ANTES de llamar al modelo: si la llamada a la API falla, el
-  // mensaje del usuario no se pierde.
+  // Se guarda ANTES de llamar al modelo: si la llamada a la API falla, el mensaje del usuario no se pierde.
   const { error: errorInsertUsuario } = await supabase
     .from("mensajes_asesor")
     .insert({ user_id: user.id, rol: "usuario", contenido, solicitud_id: solicitudId });
-  if (errorInsertUsuario && errorInsertUsuario.code !== "23505") return { ok: false, error: `No se pudo guardar tu mensaje: ${errorInsertUsuario.message}` };
+  if (errorInsertUsuario && errorInsertUsuario.code !== "23505") {
+    return { ok: false, error: `No se pudo guardar tu mensaje: ${errorInsertUsuario.message}` };
+  }
 
-  // El dashboard ya limita la concurrencia y reintenta lecturas temporales.
+  // El dashboard ya limita la concurrencia y calcula la tendencia de 6 meses.
   const { balance, presupuestos, gastosRecurrentes, categorias, clientes, meta } =
     await obtenerDatosDashboard(anio, mes);
+  const tendenciaBase = balance.actual.finanzas?.tendencia6Meses;
   const [tendencia, resNotas, resHistorial] = await Promise.all([
-    obtenerTendenciaMensual(supabase, anio, mes),
-    supabase.from("notas_memoria_asesor").select("contenido").order("creado_en", { ascending: false }).limit(MAX_NOTAS_MEMORIA),
-    supabase.from("mensajes_asesor").select("rol, contenido").order("creado_en", { ascending: false }).limit(MENSAJES_CONTEXTO_MODELO),
+    tendenciaBase && tendenciaBase.length > 0
+      ? Promise.resolve(
+          tendenciaBase.map((p) => ({
+            nombreMes: p.nombreMes,
+            ingresos: p.ingresos,
+            egresos: p.gastos,
+          })),
+        )
+      : obtenerTendenciaMensual(supabase, anio, mes),
+    supabase
+      .from("notas_memoria_asesor")
+      .select("id, contenido")
+      .eq("user_id", user.id)
+      .order("creado_en", { ascending: false })
+      .limit(MAX_NOTAS_MEMORIA),
+    supabase
+      .from("mensajes_asesor")
+      .select("rol, contenido")
+      .eq("user_id", user.id)
+      .order("creado_en", { ascending: false })
+      .limit(MENSAJES_CONTEXTO_MODELO),
   ]);
 
   if (resNotas.error) return { ok: false, error: `No se pudo cargar la memoria del asesor: ${resNotas.error.message}` };
   if (resHistorial.error) return { ok: false, error: `No se pudo cargar el historial: ${resHistorial.error.message}` };
 
-  const notas = (resNotas.data ?? []).map((n) => n.contenido as string).reverse();
+  const notas = (resNotas.data ?? [])
+    .map((n) => ({ id: String(n.id), contenido: String(n.contenido) }))
+    .reverse();
   const historial = (resHistorial.data ?? []).reverse() as { rol: string; contenido: string }[];
 
-  // La ventana de los últimos N mensajes puede empezar a mitad de un turno
-  // (p. ej. si un intento anterior falló antes de guardar su respuesta de
-  // asistente) — evita que el primer mensaje de la ventana quede huérfano.
+  // Evita que la ventana empiece en un mensaje huérfano del asistente.
   while (historial.length > 0 && historial[0].rol !== "usuario") historial.shift();
 
   const systemPrompt = construirSystemPrompt({
@@ -158,6 +231,8 @@ async function enviarMensajeAsesorInterno(
     clientes,
     metaNombre: meta?.nombre ?? null,
     metaObjetivo: meta?.monto_objetivo ?? null,
+    metaCuentaId: meta?.cuenta_id ?? null,
+    metaFechaLimite: meta?.fecha_limite ?? null,
   });
   let mensajesConversacion: MensajeOpenAI[] = [
     { role: "system", content: systemPrompt },
@@ -192,18 +267,35 @@ async function enviarMensajeAsesorInterno(
         const nombreTool = llamada.function.name;
         const args = llamada.function.arguments;
         let textoResultado: string;
-        const mutante = ["registrar_movimiento", "editar_movimiento", "eliminar_movimiento", ...TOOLS_FINANCIERAS_MUTANTES].includes(nombreTool);
+        const mutante = [
+          "registrar_movimiento",
+          "editar_movimiento",
+          "eliminar_movimiento",
+          ...TOOLS_FINANCIERAS_MUTANTES,
+        ].includes(nombreTool);
         const clave = await claveAccion(solicitudId, nombreTool, args);
-        const repetida = acciones.find(a => a.clave === clave);
+        const repetida = acciones.find((a) => a.clave === clave);
         if (repetida) {
-          mensajesConversacion.push({ role: "tool", tool_call_id: llamada.id, content: repetida.resultado || "La acción ya fue iniciada; consulta su resultado, no la repitas." });
+          mensajesConversacion.push({
+            role: "tool",
+            tool_call_id: llamada.id,
+            content: repetida.resultado || "La acción ya fue iniciada; consulta su resultado, no la repitas.",
+          });
           continue;
         }
-        if (mutante) { acciones.push({ clave, herramienta: nombreTool, estado: "iniciada" }); await guardarAcciones(supabase, solicitudId, acciones); }
-        progreso?.(mutante ? "Guardando la acción solicitada…" : "Consultando el detalle completo…");
+        if (mutante) {
+          acciones.push({ clave, herramienta: nombreTool, estado: "iniciada" });
+          await guardarAcciones(supabase, solicitudId, acciones);
+        }
+        progreso?.(
+          ETIQUETAS_PROGRESO[nombreTool] ??
+            (mutante ? "Guardando la acción solicitada…" : "Consultando el detalle completo…"),
+        );
 
         if (nombreTool === "guardar_nota_memoria") {
           textoResultado = await ejecutarGuardarNotaMemoria(supabase, user.id, args);
+        } else if (nombreTool === "eliminar_nota_memoria") {
+          textoResultado = await ejecutarEliminarNotaMemoria(supabase, user.id, args);
         } else if (nombreTool === "registrar_movimiento") {
           const res = await ejecutarRegistrarMovimiento(args, clave);
           textoResultado = res.texto;
@@ -238,16 +330,16 @@ async function enviarMensajeAsesorInterno(
     }
   } catch (err) {
     console.error("Error llamando a la API de OpenAI:", err);
-    // llamarOpenAI() ya normaliza todo a un mensaje en español; se devuelve
-    // como dato (no se lanza) para que llegue íntegro al cliente en prod.
-    if (acciones.some(a => a.estado === "realizada") && !acciones.some(a => a.estado === "iniciada")) {
-      mensajeFinal = { role: "assistant", content: `Se completaron estas acciones:\n\n${resumenAcciones(acciones)}\n\nLa explicación del asistente no pudo terminar, pero los cambios guardados ya están disponibles.` };
-    } else return { ok: false, datosModificados, error: textoDeError(err, "No se pudo conectar con el asesor.") };
+    if (acciones.some((a) => a.estado === "realizada") && !acciones.some((a) => a.estado === "iniciada")) {
+      mensajeFinal = {
+        role: "assistant",
+        content: `Se completaron estas acciones:\n\n${resumenAcciones(acciones)}\n\nLa explicación del asistente no pudo terminar, pero los cambios guardados ya están disponibles.`,
+      };
+    } else {
+      return { ok: false, datosModificados, error: textoDeError(err, "No se pudo conectar con el asesor.") };
+    }
   }
 
-  // No basta con `?? fallback`: un modelo de razonamiento sin presupuesto
-  // suficiente puede devolver content como string vacío (no null/undefined),
-  // que ?? no captura.
   const contenidoBruto = mensajeFinal?.content?.trim();
   const textoRespuesta =
     contenidoBruto && contenidoBruto.length > 0
@@ -266,12 +358,18 @@ async function enviarMensajeAsesorInterno(
     })
     .select("id, rol, contenido, creado_en")
     .single();
-  await supabase.from("solicitudes_asesor").update({ estado: "completado", respuesta: textoRespuesta, mensaje_id: mensajeGuardado?.id || null, actualizado_en: new Date().toISOString() }).eq("id", solicitudId);
+  await supabase
+    .from("solicitudes_asesor")
+    .update({
+      estado: "completado",
+      respuesta: textoRespuesta,
+      mensaje_id: mensajeGuardado?.id || null,
+      actualizado_en: new Date().toISOString(),
+    })
+    .eq("id", solicitudId);
 
   if (errorInsertAsistente) {
     console.error("No se pudo guardar la respuesta del asesor:", errorInsertAsistente);
-    // Se regresa igual al cliente: ya se generó y se pagó el costo de la
-    // llamada a la API, no tiene sentido perderla por un fallo de guardado.
     return {
       ok: true,
       datosModificados,

@@ -1,6 +1,7 @@
+import { fechaDeCobro } from "@/lib/finance/upcoming";
+
 export function diaCobroEnMes(anio: number, mes: number, diaCobro: number): number {
-  const ultimoDia = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
-  return Math.min(Math.max(1, diaCobro), ultimoDia);
+  return Number(fechaDeCobro(anio, mes, diaCobro).slice(8));
 }
 
 export function fechaCobroEnMesVisto(
@@ -10,7 +11,5 @@ export function fechaCobroEnMesVisto(
   esMesEnCurso: boolean,
   fechaHoy: string,
 ): string {
-  if (esMesEnCurso) return fechaHoy;
-  const dia = diaCobroEnMes(anio, mes, diaCobro);
-  return `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+  return esMesEnCurso ? fechaHoy : fechaDeCobro(anio, mes, diaCobro);
 }

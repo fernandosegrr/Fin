@@ -39,3 +39,10 @@ test("los filtros combinan texto, categoría y método sin modificar la lista or
     ["2"],
   );
 });
+
+test("la búsqueda ignora acentos en ambos sentidos", () => {
+  const items = [{ id: "1", user_id: "u", categoria_id: "n", monto: 1, fecha: "2025-09-01", descripcion: "Café", creado_en: "2025-09-01", metodo_pago: "tarjeta", categoria: { id: "n", nombre: "Nómina", tipo: "ingreso", grupo: null } }] as TransaccionConCategoria[];
+  for (const busqueda of ["nomina", "NÓMINA", "cafe", "café"]) {
+    assert.equal(filterTransactions(items, { busqueda, tipo: "todos", metodo: "todos" }).length, 1, busqueda);
+  }
+});

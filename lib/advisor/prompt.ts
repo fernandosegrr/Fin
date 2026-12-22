@@ -28,12 +28,14 @@ export function construirSystemPrompt(datos: {
   presupuestos: PresupuestoConGasto[];
   gastosRecurrentes: GastoRecurrente[];
   tendencia: PuntoTendenciaMensual[];
-  notas: string[];
+  notas: (string | { id: string; contenido: string })[];
   esMesEnCurso: boolean;
   categorias: Categoria[];
   clientes: Cliente[];
   metaNombre: string | null;
   metaObjetivo: number | null;
+  metaCuentaId?: string | null;
+  metaFechaLimite?: string | null;
 }): string {
   const { actual } = datos.balance;
   const ahorroNeto = actual.finanzas ? actual.finanzas.aportacionesAhorro - actual.finanzas.retirosAhorro : actual.ingresos - actual.egresos;
@@ -56,7 +58,7 @@ export function construirSystemPrompt(datos: {
     datos.gastosRecurrentes
       .map((g) => {
         const estado = cobrados.has(g.id) ? "ya cobrado este mes" : "pendiente este mes";
-        return `- ${sanitizarDato(g.nombre)}: ${formatearMonto(g.monto)}, cobra el día ${g.dia_cobro} (${g.metodo_pago}) — ${estado}`;
+        return `- ${sanitizarDato(g.nombre)}: ${formatearMonto(g.monto)}, cobra el día ${g.dia_cobro} (${g.metodo_pago}) — ${estado} | id:${g.id}`;
       })
       .join("\n") || "- (sin gastos recurrentes registrados)";
 
@@ -103,11 +105,14 @@ export function construirSystemPrompt(datos: {
     ingresosTrabajo: actual.finanzas.ingresosTrabajo, apoyos: actual.finanzas.apoyos, rendimientosNetos: actual.finanzas.rendimientosNetos,
     consumo: actual.finanzas.consumo, reembolsos: actual.finanzas.reembolsos, ahorro: actual.finanzas.ahorro, disponible: actual.finanzas.disponible,
     patrimonio: actual.finanzas.patrimonio, deuda: actual.finanzas.deuda, prestamosRecibidos: actual.finanzas.prestamosRecibidos, pagosDeuda: actual.finanzas.pagosDeuda,
-    deudasPendientes: actual.finanzas.deudasPendientes, retencionesRegistradas: actual.finanzas.retenciones, rendimientosSinDesglose: actual.finanzas.rendimientosSinDesglose, estimacionRendimientosPendientes: actual.finanzas.estimacionRendimientos, ajustes: actual.finanzas.ajustes, entradasPorIdentificar: actual.finanzas.entradasPorIdentificar, salidasPorIdentificar: actual.finanzas.salidasPorIdentificar,
+    deudasPendientes: actual.finanzas.deudasPendientes, retencionesRegistradas: actual.finanzas.retenciones, rendimientosSinDesglose: actual.finanzas.rendimientosSinDesglose, estimacionRendimientosPendientes: actual.finanzas.estimacionRendimientos,
+    rendimientosAcreditadosRecientemente: datos.balance.rendimientosAcreditados ?? null,
+    comparativaMesAnterior: actual.finanzas.comparativaMesAnterior ?? null,
+    ajustes: actual.finanzas.ajustes, entradasPorIdentificar: actual.finanzas.entradasPorIdentificar, salidasPorIdentificar: actual.finanzas.salidasPorIdentificar,
     aportacionesAhorro: actual.finanzas.aportacionesAhorro, retirosAhorro: actual.finanzas.retirosAhorro, pendientesDeRevision: actual.finanzas.pendientes,
     historicoIngresos: actual.finanzas.historicoIngresos,
     gastosDestino: actual.finanzas.gastosDestino && Object.fromEntries(Object.entries(actual.finanzas.gastosDestino).map(([periodo, grupos]) => [periodo, Object.fromEntries(Object.entries(grupos).map(([grupo, datos]) => [grupo, { total: datos.total, cantidad: datos.cantidad }]))])),
-    cuentas: actual.finanzas.cuentas.map(c => ({ id: c.id, nombre: c.nombre, saldo: c.saldo, ahorro: c.excluida_disponible, generaRendimientosDesde: c.rendimiento_desde, plan: c.plan, grupoRendimiento: c.grupo_rendimiento, gananciasNetasMes: c.rendimientosMes })),
+    cuentas: actual.finanzas.cuentas.map(c => ({ id: c.id, nombre: c.nombre, tipo: c.tipo, banco: c.banco, saldo: c.saldo, ahorro: c.excluida_disponible, generaRendimientosDesde: c.rendimiento_desde, rendimientoAutomatico: c.rendimiento_automatico, tasaAnual: c.tasa_anual, retencionAnual: c.retencion_anual, plan: c.plan, grupoRendimiento: c.grupo_rendimiento, gananciasNetasMes: c.rendimientosMes })),
     proyeccion30DiasConSaldoConstante: proyectarRendimientos(actual.finanzas.cuentas, 30, hoyISOEnMexico()),
   }) : "(modelo básico de cuentas)";
 
@@ -124,8 +129,21 @@ export function construirSystemPrompt(datos: {
 
   const lineasNotas =
     datos.notas.length > 0
-      ? datos.notas.map((n) => `- ${sanitizarDato(n, 200)}`).join("\n")
+      ? datos.notas
+          .map((n) =>
+            typeof n === "string"
+              ? `- ${sanitizarDato(n, 200)}`
+              : `- [id:${n.id}] ${sanitizarDato(n.contenido, 200)}`,
+          )
+          .join("\n")
       : "- (aún no hay notas guardadas sobre este usuario)";
+
+  const cuentaMeta =
+    datos.metaCuentaId && actual.finanzas
+      ? actual.finanzas.cuentas.find((c) => c.id === datos.metaCuentaId && !c.archivada) ?? null
+      : null;
+  const progresoMeta = cuentaMeta ? cuentaMeta.saldo : (actual.finanzas?.ahorro ?? actual.saldoTotalDisponible);
+  const mesesTendencia = datos.tendencia.length || MESES_TENDENCIA;
 
   const nombreMes = capitalizarPrimeraLetra(actual.nombreMes);
   const avisoMasTransacciones =
@@ -143,18 +161,18 @@ Reglas de comportamiento y formato:
   - Para registrar un gasto o ingreso nuevo, usa \`registrar_movimiento\` con una categoría existente de la lista de abajo.
   - Para corregir o modificar un movimiento existente (monto, descripción, método de pago, categoría o fecha), usa \`editar_movimiento\` con su \`id\`.
   - Para borrar un movimiento que el usuario pida eliminar, usa \`eliminar_movimiento\` con su \`id\`.
-  - Para recordar metas, hábitos o datos duraderos del usuario a futuro, usa \`guardar_nota_memoria\`.
+  - Para recordar metas, hábitos o datos duraderos del usuario a futuro, usa \`guardar_nota_memoria\`. Si el usuario pide olvidar algo o cambió una preferencia previa, usa \`eliminar_nota_memoria\`.
 - **Criterio financiero**:
   - Ahorro y traspasos entre cuentas propias conservan patrimonio: no son consumo ni ingresos ganados. Préstamos, apoyos, reembolsos y ajustes tienen naturaleza separada. Usa el libro financiero canónico de abajo.
-  - El usuario puede tener dinero principal y ahorro en distintos apartados remunerados. Los límites de Revolut son compartidos y las proyecciones nunca se registran como intereses reales.
+  - El usuario puede tener dinero principal y ahorro en distintos apartados remunerados. Cuando \`rendimientoAutomatico\` está activo en una cuenta remunerada, la app acredita automáticamente los rendimientos diarios de los días vencidos (hasta ayer); el rendimiento devengado del día de hoy o días por sincronizar aparece en \`estimacionRendimientosPendientes\`. Puedes activar/pausar o sincronizar esos rendimientos con \`configurar_rendimiento_automatico\`. Los límites de Revolut son compartidos y las proyecciones nunca se registran como intereses reales.
   - Si hay rendimientosSinDesglose, sólo se conoce su neto. No presentes el bruto o las retenciones registradas como un total completo ni supongas que no hubo impuestos.
   - Respeta los nombres discretos elegidos por el usuario; no los sustituyas por términos más explícitos ni deduzcas su significado privado.
   - Para comparar gastos en pareja y personales, usa gastosDestino del libro: mes para el periodo abierto e historico hasta su cierre. Son importes pagados por el usuario; no los dividas entre dos ni atribuyas todos los gastos sin identificar a su persona. Familia y otros y Por confirmar se muestran separados. La etiqueta En pareja puede coexistir con cualquier categoría, como Auto. Al registrar un gasto, conserva el destinatario explícito con las etiquetas Personal, En pareja, Familia y otros o Por confirmar; pregunta si es necesario y no deduzcas acompañantes por el comercio.
   - Las cifras de compras y su top se calculan sobre TODO el mes. El listado de detalle puede ser una muestra: usa consultar_movimientos para obtener todas las coincidencias y sus totales completos, y offset para más detalle.
-  - Usa consultar_resumen_financiero para comparar periodos completos, verificar saldos después de una acción o responder ingresos históricos. Los totales por naturaleza no se suman todos como si fueran ingresos.
-  - Registrar movimientos, traspasos, intereses, metas, presupuestos o categorías requiere que el usuario lo pida; preguntar cuánto produciría algo es una consulta, no una orden de acreditarlo.
+  - Usa consultar_resumen_financiero para comparar periodos completos, verificar saldos después de una acción o responder ingresos históricos, y \`comparativaMesAnterior\` para explicar cambios porcentuales respecto al mes previo. Los totales por naturaleza no se suman todos como si fueran ingresos.
+  - Registrar movimientos, traspasos, intereses, metas, presupuestos, pagos recurrentes o categorías requiere que el usuario lo pida; preguntar cuánto produciría algo es una consulta, no una orden de acreditarlo.
   - Si pide cuánto puede gastar esta semana, usa el margen calculado después de compromisos registrados. No presupongas ingresos futuros ni gastos que no consten; indica brevemente si hay movimientos pendientes de clasificar.
-  - Las herramientas adicionales permiten registrar_traspaso, registrar_rendimiento, crear_categoria, guardar_presupuesto, guardar_meta y reclasificar_movimientos. Tras modificar datos, verifica el resultado si vas a dar saldos nuevos; el resumen inicial del turno es anterior a esas modificaciones.
+  - Las herramientas adicionales permiten \`registrar_traspaso\`, \`registrar_rendimiento\`, \`configurar_rendimiento_automatico\`, \`marcar_recurrente_pagado\`, \`crear_gasto_recurrente\`, \`crear_categoria\`, \`guardar_presupuesto\`, \`guardar_meta\` (con cuenta opcional vinculada) y \`reclasificar_movimientos\`. Tras modificar datos, verifica el resultado si vas a dar saldos nuevos; el resumen inicial del turno es anterior a esas modificaciones.
   - No eres un asesor bursátil ni fiscal licenciado; no recomiendes acciones o criptomonedas específicas. Enfócate en optimización de gastos, flujo de efectivo, presupuestos, control de compras hormiga y metas de ahorro.
   - Basa tus respuestas estrictamente en los datos reales — no inventes cifras ni compras.
   - Si los egresos del mes superan los ingresos pero el saldo total disponible no es negativo, explica que se cubrió con el saldo inicial (arrastre) sin describirlo como saldo negativo.
@@ -201,7 +219,7 @@ ${lineasPresupuestos}
 GASTOS RECURRENTES / SUSCRIPCIONES:
 ${lineasRecurrentes}
 
-TENDENCIA DE LOS ÚLTIMOS ${MESES_TENDENCIA} MESES (terminando en el mes de arriba; un mes en $0 significa que no hubo movimientos):
+TENDENCIA DE LOS ÚLTIMOS ${mesesTendencia} MESES (terminando en el mes de arriba; un mes en $0 significa que no hubo movimientos):
 ${lineasTendencia}
 
 INGRESOS POR CLIENTE / PROYECTO ESTE MES:
@@ -214,7 +232,9 @@ ${
 META DE AHORRO:
 ${
   datos.metaNombre && datos.metaObjetivo
-    ? `- ${sanitizarDato(datos.metaNombre)}: ${formatearMonto(actual.finanzas?.ahorro ?? actual.saldoTotalDisponible)} de ${formatearMonto(datos.metaObjetivo)}`
+    ? `- ${sanitizarDato(datos.metaNombre)}: ${formatearMonto(progresoMeta)} de ${formatearMonto(datos.metaObjetivo)}${
+        cuentaMeta ? ` (vinculada a cuenta ${sanitizarDato(cuentaMeta.nombre, 60)})` : " (sobre ahorro total)"
+      }${datos.metaFechaLimite ? ` · fecha límite: ${datos.metaFechaLimite}` : ""}`
     : "- (sin meta definida)"
 }
 

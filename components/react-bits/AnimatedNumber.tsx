@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useSpring } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
 import { formatearMonto } from "@/lib/format";
 
 interface Props {
@@ -9,20 +8,29 @@ interface Props {
   className?: string;
 }
 
+const DURACION_MS = 450;
+
+/** Anima el cambio de un importe. El último cuadro siempre muestra el valor exacto. */
 export function AnimatedNumber({ value, className = "" }: Props) {
-  const spring = useSpring(value, { mass: 0.8, stiffness: 75, damping: 15 });
-  const [displayValue, setDisplayValue] = useState(formatearMonto(value));
+  const [mostrado, setMostrado] = useState(value);
+  const mostradoRef = useRef(value);
 
   useEffect(() => {
-    spring.set(value);
-  }, [spring, value]);
-
-  useEffect(() => {
-    const unsubscribe = spring.on("change", (latest) => {
-      setDisplayValue(formatearMonto(latest));
+    const desde = mostradoRef.current;
+    if (desde === value) return;
+    const pintar = (n: number) => { mostradoRef.current = n; setMostrado(n); };
+    if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      pintar(value);
+      return;
+    }
+    const inicio = performance.now();
+    let cuadro = requestAnimationFrame(function avanzar(ahora: number) {
+      const t = Math.min(1, Math.max(0, (ahora - inicio) / DURACION_MS));
+      pintar(t === 1 ? value : desde + (value - desde) * (1 - (1 - t) ** 3));
+      if (t < 1) cuadro = requestAnimationFrame(avanzar);
     });
-    return () => unsubscribe();
-  }, [spring]);
+    return () => cancelAnimationFrame(cuadro);
+  }, [value]);
 
-  return <span className={className}>{displayValue}</span>;
+  return <span className={className}>{formatearMonto(mostrado)}</span>;
 }

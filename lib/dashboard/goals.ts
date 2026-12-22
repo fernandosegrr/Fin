@@ -1,5 +1,5 @@
-import { errorDeBaseDatos } from "@/lib/dashboard/errors";
-import { revalidatePath } from "next/cache";
+import { describirError, errorDeBaseDatos } from "@/lib/dashboard/errors";
+import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { esFechaISO } from "@/lib/dates";
 import { aNumero, redondearMonto } from "@/lib/format";
@@ -71,9 +71,8 @@ export async function guardarMetaAhorro(input: {
       : supabase.from("metas_ahorro").insert(payload);
 
     const { data, error } = await query.select("id, nombre, monto_objetivo, fecha_limite, cuenta_id").single();
-    if (error) return { ok: false, error: error.message };
+    if (error) throw errorDeBaseDatos(error);
 
-    revalidatePath("/dashboard");
     return {
       ok: true,
       meta: {
@@ -85,7 +84,9 @@ export async function guardarMetaAhorro(input: {
       },
     };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "No se pudo guardar la meta." };
+    unstable_rethrow(err);
+    if (!describirError(err).esperado) console.error("Error guardando datos financieros:", err);
+    return { ok: false, error: describirError(err).mensaje };
   }
 }
 
@@ -94,5 +95,4 @@ export async function eliminarMetaAhorro(): Promise<void> {
   const user = await exigirUsuario(supabase);
   const { error } = await supabase.from("metas_ahorro").delete().eq("user_id", user.id);
   if (error) throw errorDeBaseDatos(error);
-  revalidatePath("/dashboard");
 }

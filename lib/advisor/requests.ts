@@ -40,7 +40,13 @@ function ordenar(valor: unknown): unknown {
   return valor;
 }
 export async function claveAccion(solicitud: string, herramienta: string, argumentos: string): Promise<string> {
-  const texto = `${solicitud}:${herramienta}:${JSON.stringify(ordenar(JSON.parse(argumentos || "{}")))}`;
+  let argSerializado: string;
+  try {
+    argSerializado = JSON.stringify(ordenar(JSON.parse(argumentos || "{}")));
+  } catch {
+    argSerializado = argumentos.trim();
+  }
+  const texto = `${solicitud}:${herramienta}:${argSerializado}`;
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto))).slice(0, 16);
   bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
   const s = [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");

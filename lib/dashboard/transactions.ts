@@ -1,5 +1,4 @@
 import { errorDeBaseDatos } from "@/lib/dashboard/errors";
-import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { rangoDelMes } from "@/lib/dates";
 import { esMetodoPago, fechaOHoy, exigirUsuario, exigirCategoriaDelUsuario, exigirClienteDelUsuario } from "@/lib/dashboard/shared";
@@ -32,20 +31,22 @@ export interface NuevaTransaccion {
   movimiento_relacionado_id?: string | null;
 }
 
-export async function crearTransaccion(input: NuevaTransaccion): Promise<void> {
+export async function crearTransaccion(input: NuevaTransaccion): Promise<{ id: string }> {
   if (!input.categoria_id) {
     throw new Error("Selecciona una categoría.");
   }
   const monto = montoPositivo(input.monto);
-  const cuenta = input.cuenta_id ? await exigirCuenta(input.cuenta_id) : null;
+  const supabase = await createClient();
+  const user = await exigirUsuario(supabase);
+  const [cuenta, categoria] = await Promise.all([
+    input.cuenta_id ? exigirCuenta(input.cuenta_id) : null,
+    exigirCategoriaDelUsuario(supabase, input.categoria_id),
+    input.cliente_id ? exigirClienteDelUsuario(supabase, input.cliente_id) : null,
+  ]);
   const metodoPago = cuenta?.metodo_pago ?? input.metodo_pago ?? "tarjeta";
   if (!esMetodoPago(metodoPago)) {
     throw new Error("El método de pago no es válido.");
   }
-
-  const supabase = await createClient();
-  const user = await exigirUsuario(supabase);
-  const categoria = await exigirCategoriaDelUsuario(supabase, input.categoria_id);
   if (categoria.archivada) throw new Error("Esta categoría fue archivada. Actualiza la lista y elige una categoría activa.");
   const naturaleza = input.naturaleza ?? categoria.naturaleza ?? categoria.tipo;
   if (categoria.naturaleza === "traspaso" && naturaleza !== "traspaso") throw new Error("El ahorro se registra como traspaso. Selecciona una cuenta de destino.");
@@ -58,18 +59,16 @@ export async function crearTransaccion(input: NuevaTransaccion): Promise<void> {
   const fecha = fechaOHoy(input.fecha);
   if (input.gasto_recurrente_id) {
     const recurrente = await supabase.from("gastos_recurrentes").select("id").eq("id", input.gasto_recurrente_id).eq("user_id", user.id).maybeSingle();
-    if (recurrente.error) throw new Error(recurrente.error.message);
+    if (recurrente.error) throw errorDeBaseDatos(recurrente.error);
     if (!recurrente.data || categoria.tipo !== "egreso") throw new Error("El gasto recurrente no es válido.");
     const [anio, mes] = fecha.split("-").map(Number);
     const rango = rangoDelMes(anio, mes);
     const existente = await supabase.from("transacciones").select("id").is("eliminado_en", null).eq("user_id", user.id).eq("gasto_recurrente_id", input.gasto_recurrente_id).gte("fecha", rango.inicio).lt("fecha", rango.finExclusivo).limit(1);
-    if (existente.error) throw new Error(existente.error.message);
+    if (existente.error) throw errorDeBaseDatos(existente.error);
     if (existente.data?.length) throw new Error("Este pago recurrente ya está registrado en ese mes.");
   }
 
-  if (input.cliente_id) await exigirClienteDelUsuario(supabase, input.cliente_id);
-
-  const { error } = await supabase.from("transacciones").insert({
+  const { data: creada, error } = await supabase.from("transacciones").insert({
     user_id: user.id,
     categoria_id: input.categoria_id,
     monto,
@@ -87,14 +86,16 @@ export async function crearTransaccion(input: NuevaTransaccion): Promise<void> {
     interes_bruto: naturaleza === "rendimiento" ? input.interes_bruto ?? null : null,
     impuesto_retenido: naturaleza === "rendimiento" ? input.impuesto_retenido ?? null : null,
     movimiento_relacionado_id: input.movimiento_relacionado_id ?? null,
-  });
+  }).select("id").single();
 
+  let id = creada?.id as string | undefined;
   if (error) {
     const repetida = error.code === "23505" && input.clave_solicitud ? await supabase.from("transacciones").select("id").eq("user_id", user.id).eq("clave_solicitud", input.clave_solicitud).maybeSingle() : null;
     if (!repetida?.data) throw errorDeBaseDatos(error);
+    id = repetida.data.id as string;
   }
 
-  revalidatePath("/dashboard");
+  return { id: id! };
 }
 
 export interface ActualizarTransaccionInput {
@@ -122,18 +123,17 @@ export async function actualizarTransaccion(
   if (!id) throw new Error("ID de transacción inválido.");
   if (!input.categoria_id) throw new Error("Selecciona una categoría.");
   const monto = montoPositivo(input.monto);
-  const cuenta = input.cuenta_id ? await exigirCuenta(input.cuenta_id) : null;
-  const metodoPago = cuenta?.metodo_pago ?? input.metodo_pago ?? "tarjeta";
-  if (!esMetodoPago(metodoPago)) {
-    throw new Error("El método de pago no es válido.");
-  }
-
   const supabase = await createClient();
   const user = await exigirUsuario(supabase);
-  const categoria = await exigirCategoriaDelUsuario(supabase, input.categoria_id);
-  const anterior = await supabase.from("transacciones").select("id, categoria_id, naturaleza, cuenta_id, cuenta_destino_id").eq("id", id).eq("user_id", user.id).is("eliminado_en", null).maybeSingle();
+  const [cuenta, categoria, anterior] = await Promise.all([
+    input.cuenta_id ? exigirCuenta(input.cuenta_id) : null,
+    exigirCategoriaDelUsuario(supabase, input.categoria_id),
+    supabase.from("transacciones").select("id, categoria_id, naturaleza, metodo_pago, cuenta_id, cuenta_destino_id").eq("id", id).eq("user_id", user.id).is("eliminado_en", null).maybeSingle(),
+  ]);
   if (anterior.error) throw errorDeBaseDatos(anterior.error);
   if (!anterior.data) throw new Error("El movimiento no existe o ya fue eliminado.");
+  const metodoPago = cuenta?.metodo_pago ?? input.metodo_pago ?? anterior.data.metodo_pago;
+  if (!esMetodoPago(metodoPago)) throw new Error("El método de pago no es válido.");
   const naturaleza = input.naturaleza ?? (anterior.data.categoria_id === categoria.id ? anterior.data.naturaleza : categoria.naturaleza ?? categoria.tipo);
   if (!(NATURALEZAS as readonly string[]).includes(naturaleza)) throw new Error("El tipo de movimiento no es válido.");
   const destino = input.cuenta_destino_id ?? anterior.data.cuenta_destino_id;
@@ -145,6 +145,14 @@ export async function actualizarTransaccion(
     await exigirClienteDelUsuario(supabase, input.cliente_id);
   }
 
+  // Cambiar solo el método debe mover también el dinero de cuenta; si no, el saldo sigue en la anterior.
+  let cuentaId = input.cuenta_id || undefined;
+  if (!cuentaId && input.metodo_pago && input.metodo_pago !== anterior.data.metodo_pago) {
+    const porMetodo = await supabase.from("cuentas_financieras").select("id").eq("user_id", user.id).eq("codigo", metodoPago === "efectivo" ? "efectivo" : "principal").maybeSingle();
+    if (porMetodo.error) throw errorDeBaseDatos(porMetodo.error);
+    cuentaId = porMetodo.data?.id;
+  }
+
   const { error } = await supabase
     .from("transacciones")
     .update({
@@ -153,7 +161,7 @@ export async function actualizarTransaccion(
       descripcion: input.descripcion?.trim() || null,
       metodo_pago: metodoPago,
       naturaleza,
-      ...(input.cuenta_id ? { cuenta_id: input.cuenta_id } : {}),
+      ...(cuentaId ? { cuenta_id: cuentaId } : {}),
       cuenta_destino_id: naturaleza === "traspaso" ? destino : null,
       ...(input.interes_bruto !== undefined || naturaleza !== "rendimiento" ? { interes_bruto: naturaleza === "rendimiento" ? input.interes_bruto : null } : {}),
       ...(input.impuesto_retenido !== undefined || naturaleza !== "rendimiento" ? { impuesto_retenido: naturaleza === "rendimiento" ? input.impuesto_retenido : null } : {}),
@@ -169,7 +177,6 @@ export async function actualizarTransaccion(
 
   if (error) throw errorDeBaseDatos(error);
 
-  revalidatePath("/dashboard");
 }
 
 export async function eliminarTransaccion(id: string): Promise<void> {
@@ -178,22 +185,24 @@ export async function eliminarTransaccion(id: string): Promise<void> {
   const supabase = await createClient();
   const user = await exigirUsuario(supabase);
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("transacciones")
     .update({ eliminado_en: new Date().toISOString() })
     .eq("id", id)
-    .eq("user_id", user.id);
+    .eq("user_id", user.id)
+    .is("eliminado_en", null)
+    .select("id");
 
   if (error) throw errorDeBaseDatos(error);
+  if (!data?.length) throw new Error("El movimiento no existe o ya fue eliminado.");
 
-  revalidatePath("/dashboard");
 }
 
 export async function restaurarTransaccion(id: string): Promise<void> {
   const db = await createClient(); const user = await exigirUsuario(db);
-  const { error } = await db.from("transacciones").update({ eliminado_en: null }).eq("id", id).eq("user_id", user.id);
+  const { data, error } = await db.from("transacciones").update({ eliminado_en: null }).eq("id", id).eq("user_id", user.id).select("id");
   if (error) throw errorDeBaseDatos(error);
-  revalidatePath("/dashboard");
+  if (!data?.length) throw new Error("No se encontró el movimiento que quieres restaurar.");
 }
 
 // ─────────────────────────────────────────────

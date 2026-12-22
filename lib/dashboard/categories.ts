@@ -1,5 +1,4 @@
 import { errorDeBaseDatos } from "@/lib/dashboard/errors";
-import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { exigirUsuario } from "@/lib/dashboard/shared";
 import type { Categoria, GrupoCategoria, TipoCategoria } from "@/lib/types";
@@ -15,6 +14,32 @@ export async function obtenerCategorias(): Promise<Categoria[]> {
 
   if (error) throw new Error(`No se pudieron cargar las categorías: ${error.message}`, { cause: error });
   return data ?? [];
+}
+
+const CATEGORIAS_BASICAS: { nombre: string; tipo: TipoCategoria; grupo: GrupoCategoria | null; aliases: string[] }[] = [
+  { nombre: "Comida", tipo: "egreso", grupo: "variable", aliases: ["comida", "despensa", "supermercado", "restaurante", "café", "tacos"] },
+  { nombre: "Transporte", tipo: "egreso", grupo: "variable", aliases: ["gasolina", "uber", "didi", "taxi", "metro", "camión"] },
+  { nombre: "Salud", tipo: "egreso", grupo: "variable", aliases: ["farmacia", "doctor", "medicina", "dentista"] },
+  { nombre: "Entretenimiento", tipo: "egreso", grupo: "variable", aliases: ["cine", "concierto", "videojuego"] },
+  { nombre: "Vivienda", tipo: "egreso", grupo: "fijo", aliases: ["renta", "hipoteca", "mantenimiento"] },
+  { nombre: "Servicios y suscripciones", tipo: "egreso", grupo: "fijo", aliases: ["luz", "agua", "gas", "internet", "celular", "netflix", "spotify"] },
+  { nombre: "Salario", tipo: "ingreso", grupo: null, aliases: ["nómina", "quincena", "sueldo", "salario"] },
+  { nombre: "Otros ingresos", tipo: "ingreso", grupo: null, aliases: [] },
+];
+
+/** Punto de partida para una cuenta sin categorías. Solo se crea cuando la persona lo pide. */
+export async function crearCategoriasBasicas(): Promise<Categoria[]> {
+  const supabase = await createClient();
+  const user = await exigirUsuario(supabase);
+  const existentes = await supabase.from("categorias").select("id").limit(1);
+  if (existentes.error) throw errorDeBaseDatos(existentes.error);
+  if (existentes.data?.length) throw new Error("Ya tienes categorías. Actualiza la página para verlas.");
+  const { data, error } = await supabase
+    .from("categorias")
+    .insert(CATEGORIAS_BASICAS.map(c => ({ ...c, user_id: user.id, naturaleza: c.tipo })))
+    .select("*");
+  if (error) throw errorDeBaseDatos(error);
+  return (data ?? []) as Categoria[];
 }
 
 export interface CrearCategoriaInput {
@@ -65,7 +90,6 @@ export async function crearCategoria(input: CrearCategoriaInput): Promise<Catego
 
   if (error) throw errorDeBaseDatos(error);
 
-  revalidatePath("/dashboard");
   return data as Categoria;
 }
 
@@ -83,7 +107,6 @@ export async function eliminarCategoria(id: string): Promise<void> {
 
   if (error) throw errorDeBaseDatos(error);
 
-  revalidatePath("/dashboard");
 }
 
 export async function actualizarCategoria(id: string, input: { nombre: string; familia?: string | null; grupo?: GrupoCategoria | null; aliases?: string[]; archivada?: boolean }) {
@@ -97,7 +120,6 @@ export async function actualizarCategoria(id: string, input: { nombre: string; f
   if (iguales?.some(c => c.nombre.trim().toLocaleLowerCase("es-MX") === nombre.toLocaleLowerCase("es-MX"))) throw new Error("Ya existe otra categoría con ese nombre.");
   const { error } = await db.from("categorias").update({ nombre, familia: input.familia?.trim().slice(0, 60) || null, grupo: actual.tipo === "egreso" ? input.grupo || actual.grupo || "variable" : null, aliases: [...new Set((input.aliases ?? actual.aliases ?? []).map((s: string) => s.trim().slice(0, 80)).filter(Boolean))].slice(0, 30), ...(input.archivada !== undefined ? { archivada: input.archivada } : {}) }).eq("id", id).eq("user_id", user.id);
   if (error) throw errorDeBaseDatos(error);
-  revalidatePath("/dashboard");
 }
 
 export async function fusionarCategorias(origen: string, destino: string) {
@@ -107,7 +129,6 @@ export async function fusionarCategorias(origen: string, destino: string) {
     if (esIndicePresupuestoAusente(r.error)) await fusionarCategoriasCompatibles(db, origen, destino);
     else throw errorDeBaseDatos(r.error);
   }
-  revalidatePath("/dashboard");
 }
 
 // ─────────────────────────────────────────────

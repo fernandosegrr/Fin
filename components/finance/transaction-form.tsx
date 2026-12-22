@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightLeft, Check, ChevronDown, Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { actualizarTransaccion, crearCategoria, crearCliente, crearTransaccion, eliminarTransaccion, obtenerDeudasPendientes } from "@/app/dashboard/actions";
+import { actualizarTransaccion, crearCategoria, crearCategoriasBasicas, crearCliente, crearTransaccion, eliminarTransaccion, obtenerDeudasPendientes, restaurarTransaccion } from "@/app/dashboard/actions";
 import { CategoryManagerModal } from "../category-manager-modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { hoyISOEnMexico } from "@/lib/dates";
-import { parsearMonto } from "@/lib/format";
+import type { DashboardToast } from "@/components/dashboard/use-dashboard-data";
+import { hoyISOEnMexico, nombreDelMes } from "@/lib/dates";
+import { errorDeMonto, formatearMonto, parsearMonto } from "@/lib/format";
 import { naturalezaDe } from "@/lib/finance/ledger";
 import { sugerirCategoria } from "@/lib/finance/classification";
 import { NATURALEZAS, NOMBRES_NATURALEZA, type CuentaFinanciera, type NaturalezaMovimiento } from "@/lib/finance/types";
@@ -21,6 +22,8 @@ const MODOS_PRINCIPALES: { id: NaturalezaMovimiento; label: string }[] = [
   { id: "ingreso", label: "Ingreso" },
   { id: "traspaso", label: "Traspaso" },
 ];
+
+const NOMBRE_CORTO: Partial<Record<NaturalezaMovimiento, string>> = { egreso: "Gasto", ingreso: "Ingreso", traspaso: "Traspaso" };
 
 const MODOS_AVANZADOS = NATURALEZAS.filter(
   n => n !== "egreso" && n !== "ingreso" && n !== "traspaso",
@@ -42,7 +45,7 @@ interface Props {
   transaccion?: TransaccionConCategoria | null;
   valoresIniciales?: ValoresInicialesMovimiento;
   onCerrar: () => void;
-  onGuardado?: () => void;
+  onGuardado?: (aviso?: DashboardToast) => void;
 }
 
 export function AccountTransactionForm({
@@ -184,6 +187,26 @@ export function AccountTransactionForm({
     setDestino(prevOrigen);
   }
 
+  async function empezarConBasicas() {
+    if (guardando) return;
+    setGuardando(true);
+    setError(null);
+    try {
+      const nuevas = await crearCategoriasBasicas();
+      setExtras(nuevas);
+      // El concepto ya escrito puede coincidir con una de las nuevas.
+      if (naturaleza === "egreso" || naturaleza === "ingreso") {
+        const sugerida = sugerirCategoria(descripcion, nuevas, tipo);
+        if (sugerida) { setCategoriaId(sugerida.id); setSugeridaAuto(true); }
+      }
+      onGuardado?.({ texto: "Categorías básicas creadas. Puedes renombrarlas o archivarlas cuando quieras." });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudieron crear las categorías.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
     if (guardando) return;
@@ -192,6 +215,10 @@ export function AccountTransactionForm({
     try {
       const cuenta = cuentas.find(c => c.id === cuentaId);
       if (!cuenta) throw new Error("Selecciona una cuenta.");
+      // Se valida antes de crear categorías o clientes, para no dejar registros sueltos si el monto está mal.
+      const conDesglose = naturaleza === "rendimiento" && !soloNeto;
+      const problema = conDesglose ? errorDeMonto(bruto) ?? errorDeMonto(impuesto, { permitirCero: true }) : errorDeMonto(monto);
+      if (problema) throw new Error(problema);
       let idCategoria = categoriaId;
       if (!idCategoria && !["ingreso", "egreso"].includes(naturaleza)) {
         const existente = todas.find(c => c.naturaleza === naturaleza && !c.archivada);
@@ -211,7 +238,7 @@ export function AccountTransactionForm({
         cli = (await crearCliente(clienteNuevo.trim())).id;
       }
       const importe =
-        naturaleza === "rendimiento" && !soloNeto
+        conDesglose
           ? Math.round((parsearMonto(bruto) - parsearMonto(impuesto)) * 100) / 100
           : parsearMonto(monto);
       const listaEtiquetas = etiquetasTexto
@@ -244,7 +271,8 @@ export function AccountTransactionForm({
       } else {
         await crearTransaccion({ ...payload, movimiento_relacionado_id: relacionado, clave_solicitud: solicitud.current.id });
       }
-      onGuardado?.();
+      const mesGuardado = fecha.slice(0, 7) === hoyISOEnMexico().slice(0, 7) ? "" : ` en ${nombreDelMes(Number(fecha.slice(0, 4)), Number(fecha.slice(5, 7)))}`;
+      onGuardado?.({ texto: t ? "Cambios guardados." : `${NOMBRE_CORTO[naturaleza] ?? "Movimiento"} de ${formatearMonto(importe)} registrado${mesGuardado}.` });
       onCerrar();
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo guardar.");
@@ -259,7 +287,18 @@ export function AccountTransactionForm({
     try {
       await eliminarTransaccion(t.id);
       setConfirmarEliminar(false);
-      onGuardado?.();
+      onGuardado?.({
+        texto: "Movimiento quitado.",
+        tipo: "info",
+        accion: {
+          etiqueta: "Deshacer",
+          ejecutar: () => {
+            restaurarTransaccion(t.id)
+              .then(() => onGuardado({ texto: "Movimiento restaurado." }))
+              .catch(e => onGuardado({ texto: e instanceof Error ? e.message : "No se pudo restaurar.", tipo: "error" }));
+          },
+        },
+      });
       onCerrar();
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo quitar.");
@@ -268,6 +307,14 @@ export function AccountTransactionForm({
       setGuardando(false);
     }
   }
+
+  const hoy = hoyISOEnMexico();
+  const avisoFecha =
+    fecha > hoy && !t
+      ? fecha.slice(0, 7) === hoy.slice(0, 7)
+        ? "Es una fecha futura: se contará desde ahora en el saldo de este mes."
+        : "Es de otro mes: no cambiará tu saldo hasta entonces."
+      : null;
 
   const textoBotonGuardar = t
     ? "Guardar cambios"
@@ -278,6 +325,14 @@ export function AccountTransactionForm({
         : naturaleza === "traspaso"
           ? "Guardar traspaso"
           : "Guardar movimiento";
+
+  const campoFecha = (
+    <label className="block text-xs font-medium text-[#5E7165]">
+      Fecha
+      <input required type="date" min="2000-01-01" max="2100-12-31" value={fecha} onChange={e => setFecha(e.target.value)} aria-describedby={avisoFecha ? "movimiento-aviso-fecha" : undefined} className={campo} />
+      {avisoFecha && <span id="movimiento-aviso-fecha" className="mt-1 block text-[11px] text-[#A66E31]">{avisoFecha}</span>}
+    </label>
+  );
 
   return (
     <>
@@ -462,6 +517,15 @@ export function AccountTransactionForm({
                   </button>
                 </div>
 
+                {todas.length === 0 && (
+                  <div className="rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] p-3 text-xs text-[#5E7165]">
+                    <p>Todavía no tienes categorías. Empieza con comida, transporte, vivienda y otras comunes, o crea las tuyas.</p>
+                    <button type="button" disabled={guardando} className="finance-action mt-2" onClick={empezarConBasicas}>
+                      Usar categorías básicas
+                    </button>
+                  </div>
+                )}
+
                 {categoriasRapidas.length > 0 && ["egreso", "ingreso"].includes(naturaleza) && (
                   <div className="flex flex-wrap gap-1.5">
                     {categoriasRapidas.map(c => {
@@ -470,8 +534,9 @@ export function AccountTransactionForm({
                         <button
                           key={c.id}
                           type="button"
+                          aria-pressed={seleccionada}
                           onClick={() => seleccionarCategoria(c.id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                          className={`min-h-10 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                             seleccionada
                               ? "bg-[#286F50] text-white border-[#286F50]"
                               : "bg-[#F7F9F5] text-[#475C50] border-[#DCE4DB] hover:border-[#286F50]"
@@ -536,10 +601,7 @@ export function AccountTransactionForm({
                   </label>
                 </div>
                 <p className="text-[11px] text-[#5E7165]">Mover dinero entre tus cuentas no cambia tu patrimonio ni cuenta como gasto.</p>
-                <label className="block text-xs font-medium text-[#5E7165]">
-                  Fecha
-                  <input required type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={campo} />
-                </label>
+                {campoFecha}
               </div>
             ) : (
               <div className="space-y-3">
@@ -553,8 +615,9 @@ export function AccountTransactionForm({
                           <button
                             key={c.id}
                             type="button"
+                            aria-pressed={activa}
                             onClick={() => setCuentaId(c.id)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                            className={`min-h-10 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                               activa
                                 ? "bg-[#E7F1E8] text-[#245C42] border-[#286F50]"
                                 : "bg-[#F7F9F5] text-[#5E7165] border-[#DCE4DB] hover:border-[#286F50]"
@@ -575,10 +638,7 @@ export function AccountTransactionForm({
                   )}
                 </div>
 
-                <label className="block text-xs font-medium text-[#5E7165]">
-                  Fecha
-                  <input required type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={campo} />
-                </label>
+                {campoFecha}
               </div>
             )}
 
@@ -588,7 +648,7 @@ export function AccountTransactionForm({
                 <select value={prestamo} onChange={e => setPrestamo(e.target.value)} className={campo}>
                   <option value="">Deuda anterior sin préstamo registrado</option>
                   {prestamos.map(p => (
-                    <option key={p.id} value={p.id}>{p.descripcion} · pendiente ${p.pendiente.toFixed(2)}</option>
+                    <option key={p.id} value={p.id}>{p.descripcion} · pendiente {formatearMonto(p.pendiente)}</option>
                   ))}
                   {prestamo && !prestamos.some(p => p.id === prestamo) && (
                     <option value={prestamo}>Préstamo relacionado ya liquidado</option>
@@ -707,7 +767,7 @@ export function AccountTransactionForm({
           manual.current = true;
           setCategoriasAbiertas(false);
         }}
-        onCambio={onGuardado}
+        onCambio={() => onGuardado?.()}
       />
 
       <ConfirmDialog

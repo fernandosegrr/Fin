@@ -18,7 +18,7 @@ export function LoginForm() {
     <div className="login-layout flex min-h-dvh items-center justify-center bg-[#F4F6F0] p-4 sm:p-8">
       <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-stretch gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <section className="hidden min-h-[610px] flex-col rounded-[28px] bg-[#1E4635] p-10 text-white lg:flex xl:p-12">
-          <div><BrandLogo variant="full" /></div>
+          <div><BrandLogo variant="full" tone="light" /></div>
           <div className="mt-auto">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#B8D8C1]">Tu espacio financiero</p>
             <h1 className="mt-5 max-w-lg text-5xl font-semibold leading-[1.08] tracking-tight xl:text-6xl">

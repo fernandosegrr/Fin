@@ -55,13 +55,13 @@ export function BudgetManagerModal(props: Props) {
           </div>
 
           {error && (
-            <div className="mt-3 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-xs text-[#AA524A]">
+            <div role="alert" className="mt-3 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-xs text-[#AA524A]">
               {error}
             </div>
           )}
 
           {mensajeExito && (
-            <div className="mt-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3 text-xs text-[#286F50] flex items-center gap-2 font-bold">
+            <div role="status" className="mt-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3 text-xs text-[#286F50] flex items-center gap-2 font-bold">
               <Check className="h-4 w-4" /> Presupuestos actualizados con éxito.
             </div>
           )}
@@ -79,16 +79,16 @@ export function BudgetManagerModal(props: Props) {
                     <p className="text-xs sm:text-sm font-bold text-[#263D33]">{item.categoria.nombre}</p>
                     <p className="text-[11px] text-[#5E7165] mt-0.5">
                     Gastado este mes:{" "}
-                    <span className="font-semibold text-[#475C50]">{formatearMonto(item.gastado)}</span>
+                    <span className="font-semibold text-[#475C50] money-value">{formatearMonto(item.gastado)}</span>
                   </p>
                 </div>
 
                 <div className="flex items-center gap-1 bg-[#E8EEE7] border border-[#DCE4DB] rounded-xl px-3 py-1.5 focus-within:border-emerald-400/60">
                   <span className="text-xs text-[#5E7165] font-semibold">$</span>
                   <input
-                    type="number"
-                    step="any"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
+                    aria-label={`Límite mensual de ${item.categoria.nombre}`}
                     placeholder="Sin límite"
                     value={valorInput}
                     onChange={(e) => manejarCambio(item.categoria.id, e.target.value)}

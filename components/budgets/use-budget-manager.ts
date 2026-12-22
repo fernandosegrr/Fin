@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { guardarPresupuestosMultiples } from "@/app/dashboard/actions";
+import { errorDeMonto, parsearMonto } from "@/lib/format";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import type { PresupuestoConGasto } from "@/lib/types";
 
@@ -70,10 +71,12 @@ export function useBudgetManager({ abierto, onCerrar, items, mesISO, onGuardado 
     startTransition(async () => {
       try {
         const payload = items.map((item) => {
-          const valStr = limites[item.categoria.id] ?? "";
-          const num = Number(valStr);
-          const montoLimite = Number.isFinite(num) && num > 0 ? num : 0;
-          return { categoria_id: item.categoria.id, monto_limite: montoLimite };
+          const texto = (limites[item.categoria.id] ?? "").trim();
+          // Vacío o cero quita el límite a propósito; un texto inválido nunca debe borrarlo en silencio.
+          if (!texto) return { categoria_id: item.categoria.id, monto_limite: 0 };
+          const problema = errorDeMonto(texto, { permitirCero: true });
+          if (problema) throw new Error(`${item.categoria.nombre}: ${problema}`);
+          return { categoria_id: item.categoria.id, monto_limite: parsearMonto(texto) };
         });
         await guardarPresupuestosMultiples(mesISO, payload);
         if (!vistaActualRef.current.abierto || vistaActualRef.current.mesISO !== mesISO) return;

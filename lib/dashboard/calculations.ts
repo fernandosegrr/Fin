@@ -1,6 +1,5 @@
-import { aNumero, redondearMonto } from "@/lib/format";
 import type { EgresoPorCategoria, IngresoPorCliente, GrupoCategoria, MetodoPago, TipoCategoria } from "@/lib/types";
-import { naturalezaDe, signoMovimiento } from "@/lib/finance/ledger";
+import { centavos, naturalezaDe, signoMovimiento } from "@/lib/finance/ledger";
 import type { NaturalezaMovimiento } from "@/lib/finance/types";
 
 /** Fila mínima para agregar totales: es lo que seleccionan las consultas SIN límite de filas. */
@@ -27,10 +26,13 @@ export type TotalesCalculados = {
   recurrentesCobrados: string[];
 };
 
+const enPesos = (cent: number) => cent / 100;
+
 /**
  * Agrega TODO lo que la UI necesita del mes en una sola pasada sobre las filas
  * sin límite. Categorías, fijo/variable y recurrentes se agregan antes de
  * paginar la presentación, para que todas las vistas compartan los totales.
+ * Se acumula en centavos enteros, igual que el libro (`resumirLibro`).
  */
 export function calcularTotalesDetallados(filas: FilaParaTotales[]): TotalesCalculados {
   let ingresos = 0;
@@ -48,7 +50,7 @@ export function calcularTotalesDetallados(filas: FilaParaTotales[]): TotalesCalc
     if (fila.eliminado_en) continue;
     if (fila.gasto_recurrente_id) recurrentesCobrados.add(fila.gasto_recurrente_id);
 
-    const monto = aNumero(fila.monto);
+    const monto = centavos(fila.monto);
     const esEfectivo = fila.metodo_pago === "efectivo";
     const naturaleza = naturalezaDe(fila);
     const esIngreso = ["ingreso", "apoyo", "rendimiento"].includes(naturaleza);
@@ -95,25 +97,25 @@ export function calcularTotalesDetallados(filas: FilaParaTotales[]): TotalesCalc
   tarjeta.neto += tarjeta.ingresos - tarjeta.egresos;
 
   return {
-    ingresos: redondearMonto(ingresos),
-    egresos: redondearMonto(egresos),
+    ingresos: enPesos(ingresos),
+    egresos: enPesos(egresos),
     efectivo: {
-      ingresos: redondearMonto(efectivo.ingresos),
-      egresos: redondearMonto(efectivo.egresos),
-      neto: redondearMonto(efectivo.neto),
+      ingresos: enPesos(efectivo.ingresos),
+      egresos: enPesos(efectivo.egresos),
+      neto: enPesos(efectivo.neto),
     },
     tarjeta: {
-      ingresos: redondearMonto(tarjeta.ingresos),
-      egresos: redondearMonto(tarjeta.egresos),
-      neto: redondearMonto(tarjeta.neto),
+      ingresos: enPesos(tarjeta.ingresos),
+      egresos: enPesos(tarjeta.egresos),
+      neto: enPesos(tarjeta.neto),
     },
-    egresosFijos: redondearMonto(egresosFijos),
-    egresosVariables: redondearMonto(egresosVariables),
+    egresosFijos: enPesos(egresosFijos),
+    egresosVariables: enPesos(egresosVariables),
     egresosPorCategoria: [...porCategoria.values()]
-      .map((e) => ({ ...e, monto: redondearMonto(e.monto) }))
+      .map((e) => ({ ...e, monto: enPesos(e.monto) }))
       .sort((a, b) => b.monto - a.monto),
     ingresosPorCliente: [...porCliente.values()]
-      .map((c) => ({ ...c, monto: redondearMonto(c.monto) }))
+      .map((c) => ({ ...c, monto: enPesos(c.monto) }))
       .sort((a, b) => b.monto - a.monto),
     recurrentesCobrados: [...recurrentesCobrados],
   };
@@ -129,14 +131,16 @@ export function aplicarTransferencias(
   totales: TotalesCalculados,
   transferencias: { monto: number; origen: MetodoPago; destino: MetodoPago }[],
 ): void {
+  let efectivo = centavos(totales.efectivo.neto);
+  let tarjeta = centavos(totales.tarjeta.neto);
   for (const t of transferencias) {
-    const monto = aNumero(t.monto);
-    if (t.origen === "efectivo") totales.efectivo.neto -= monto;
-    else totales.tarjeta.neto -= monto;
+    const monto = centavos(t.monto);
+    if (t.origen === "efectivo") efectivo -= monto;
+    else tarjeta -= monto;
 
-    if (t.destino === "efectivo") totales.efectivo.neto += monto;
-    else totales.tarjeta.neto += monto;
+    if (t.destino === "efectivo") efectivo += monto;
+    else tarjeta += monto;
   }
-  totales.efectivo.neto = redondearMonto(totales.efectivo.neto);
-  totales.tarjeta.neto = redondearMonto(totales.tarjeta.neto);
+  totales.efectivo.neto = enPesos(efectivo);
+  totales.tarjeta.neto = enPesos(tarjeta);
 }

@@ -6,9 +6,9 @@ import { formatearFechaCorta } from "@/lib/dates";
 import { formatearMonto } from "@/lib/format";
 import { GlowButton } from "@/components/react-bits/GlowButton";
 import { SpotlightCard } from "@/components/react-bits/SpotlightCard";
+import type { DashboardToast } from "@/components/dashboard/use-dashboard-data";
 import type { Categoria, Cliente, TransaccionConCategoria } from "@/lib/types";
-import { TransactionCaptureModal } from "./transaction-capture-modal";
-import { CategoryManagerModal } from "./category-manager-modal";
+import { CategoryManagerModal, TransactionCaptureModal } from "./dashboard/diferidos";
 import { useTransactions } from "./transactions/use-transactions";
 import type { CuentaFinanciera } from "@/lib/finance/types";
 import { naturalezaDe, signoMovimiento } from "@/lib/finance/ledger";
@@ -22,7 +22,7 @@ interface Props {
   categorias: Categoria[];
   clientes?: Cliente[];
   cuentas?: CuentaFinanciera[];
-  onTransaccionCambiada?: (mensajeToast?: { texto: string; tipo?: "success" | "error" | "info" }) => void;
+  onTransaccionCambiada?: (mensajeToast?: DashboardToast) => void;
   onAbrirHistorial?: () => void;
 }
 
@@ -38,7 +38,7 @@ export function TransactionsSection({
   const {
     modalCapturaAbierto, setModalCapturaAbierto, modalCategoriasAbierto, setModalCategoriasAbierto,
     transaccionAEditar, busqueda, setBusqueda, filtroTipo, setFiltroTipo, filtroMetodo, setFiltroMetodo,
-    filtroCuentaId, setFiltroCuentaId,
+    filtroCuentaId, setFiltroCuentaId, hayFiltros, limpiarFiltros,
     errorEnvio, transacciones, transaccionesFiltradas, manejarEnvio, manejarEliminar, abrirEdicion,
   } = useTransactions({ initialTransacciones, categorias, clientes, onTransaccionCambiada });
 
@@ -50,9 +50,8 @@ export function TransactionsSection({
 
   return (
     <>
-      <section className="mt-4 pb-8">
+      <section id="movimientos" className="mt-4 pb-8">
         <SpotlightCard
-          spotlightColor="#C8DCCB"
           className="bg-white border border-[#DCE4DB] p-5 sm:p-6 rounded-3xl shadow-xl shadow-black/5"
         >
           {/* Header */}
@@ -62,7 +61,9 @@ export function TransactionsSection({
                 Movimientos del mes
               </h2>
               <p className="text-xs text-[#5E7165]">
-                {transaccionesFiltradas.length} de {transacciones.length} movimientos
+                {hayFiltros
+                  ? <>{transaccionesFiltradas.length} de {transacciones.length} movimientos · <button type="button" className="font-semibold text-[#286F50] underline" onClick={limpiarFiltros}>Quitar filtros</button></>
+                  : `${transacciones.length} ${transacciones.length === 1 ? "movimiento" : "movimientos"}`}
               </p>
             </div>
 
@@ -110,7 +111,7 @@ export function TransactionsSection({
                     type="button"
                     aria-pressed={filtroTipo === tipo}
                     onClick={() => setFiltroTipo(tipo)}
-                    className={`px-3 py-1 rounded-lg font-semibold transition-all ${
+                    className={`min-h-10 px-3 py-1 rounded-lg font-semibold transition-all ${
                       filtroTipo === tipo
                         ? tipo === "egreso"
                           ? "bg-[#FCF0ED] text-[#AA524A] shadow-sm"
@@ -131,7 +132,7 @@ export function TransactionsSection({
                     type="button"
                     aria-pressed={filtroCuentaId === ""}
                     onClick={() => setFiltroCuentaId("")}
-                    className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
+                    className={`min-h-10 px-2.5 py-1 rounded-lg font-semibold transition-all ${
                       filtroCuentaId === "" ? "bg-white text-[#1C3028] shadow-sm" : "text-[#5E7165] hover:text-[#1C3028]"
                     }`}
                   >
@@ -143,7 +144,7 @@ export function TransactionsSection({
                       type="button"
                       aria-pressed={filtroCuentaId === c.id}
                       onClick={() => setFiltroCuentaId(c.id)}
-                      className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
+                      className={`min-h-10 px-2.5 py-1 rounded-lg font-semibold transition-all ${
                         filtroCuentaId === c.id ? "bg-white text-[#286F50] shadow-sm" : "text-[#5E7165] hover:text-[#1C3028]"
                       }`}
                     >
@@ -158,7 +159,7 @@ export function TransactionsSection({
                       key={m}
                       type="button"
                       onClick={() => setFiltroMetodo(m)}
-                      className={`px-3 py-1 rounded-lg font-semibold transition-all ${
+                      className={`min-h-10 px-3 py-1 rounded-lg font-semibold transition-all ${
                         filtroMetodo === m ? "bg-white text-[#1C3028] shadow-sm" : "text-[#5E7165] hover:text-[#1C3028]"
                       }`}
                     >
@@ -171,7 +172,7 @@ export function TransactionsSection({
           </div>
 
           {errorEnvio && (
-            <p className="mb-4 rounded-xl bg-[#FCF0ED] border border-rose-500/20 px-3.5 py-2.5 text-xs text-[#AA524A]">
+            <p role="alert" className="mb-4 rounded-xl bg-[#FCF0ED] border border-rose-500/20 px-3.5 py-2.5 text-xs text-[#AA524A]">
               {errorEnvio}
             </p>
           )}
@@ -184,10 +185,15 @@ export function TransactionsSection({
 
           {/* Lista de transacciones */}
           {transaccionesFiltradas.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[#7A897D]">
-              {transacciones.length === 0
-                ? "Todavía no hay movimientos registrados en este mes."
-                : "No se encontraron movimientos con los filtros aplicados."}
+            <div className="py-12 text-center text-xs text-[#5E7165]">
+              <p>
+                {transacciones.length === 0
+                  ? "Todavía no hay movimientos registrados en este mes."
+                  : "Ningún movimiento del mes coincide con tu búsqueda o tus filtros."}
+              </p>
+              {hayFiltros && transacciones.length > 0 && (
+                <button type="button" className="finance-action mt-4" onClick={limpiarFiltros}>Quitar filtros</button>
+              )}
             </div>
           ) : (
             <div className="space-y-2">
@@ -253,9 +259,10 @@ export function TransactionsSection({
                           )}
                         </div>
                         <p className="truncate text-xs text-[#5E7165] mt-1">
+                          {/* El concepto va primero: en pantallas angostas es lo que no debe recortarse. */}
+                          {t.descripcion ? `${t.descripcion} · ` : ""}
                           {formatearFechaCorta(t.fecha)}
                           {` · ${nombreCuenta}`}
-                          {t.descripcion ? ` · ${t.descripcion}` : ""}
                           {!!etiquetasVisibles.length && ` · ${etiquetasVisibles.join(", ")}`}
                         </p>
                       </div>
@@ -285,25 +292,25 @@ export function TransactionsSection({
         </SpotlightCard>
       </section>
 
-      <TransactionCaptureModal
+      {modalCapturaAbierto && <TransactionCaptureModal
         cuentas={cuentas}
         onGuardado={onTransaccionCambiada}
-        onCategoriasCambiadas={onTransaccionCambiada}
+        onCategoriasCambiadas={() => onTransaccionCambiada?.()}
         categorias={categorias}
         clientes={clientes}
-        abierto={modalCapturaAbierto}
+        abierto
         transaccionEditar={transaccionAEditar}
         onCerrar={() => setModalCapturaAbierto(false)}
         onEnviar={manejarEnvio}
         onEliminar={manejarEliminar}
-      />
+      />}
 
-      <CategoryManagerModal
+      {modalCategoriasAbierto && <CategoryManagerModal
         onCambio={onTransaccionCambiada}
         categorias={categorias}
-        abierto={modalCategoriasAbierto}
+        abierto
         onCerrar={() => setModalCategoriasAbierto(false)}
-      />
+      />}
     </>
   );
 }

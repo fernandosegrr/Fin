@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatearMonto } from "@/lib/format";
 import { useRecurringExpenses, type RecurringExpensesProps } from "./recurring/use-recurring-expenses";
 import { diaCobroEnMes } from "./recurring/dates";
+import { cuandoVence } from "@/lib/finance/upcoming";
 
 export function RecurringExpenses(props: RecurringExpensesProps) {
   const { categorias, anio, mes } = props;
@@ -16,7 +17,7 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
     porEliminar, setPorEliminar, solicitarEliminarRecurrente, confirmarEliminarRecurrente,
     abrirModalNuevo, abrirModalEditar, cerrarModalProgramar, agregarRecurrente,
     ejecutarCobro, cobradosEsteMes, recurrentes, procesando, registrados, nombreMesVisto,
-    esMesEnCurso, hoyDia, categoriaEgresoDefault, totalProgramado, totalRegistrado,
+    esMesEnCurso, hoyDia, categoriaEgresoDefault, totalProgramado, totalRegistrado, categoriasArchivadas,
   } = useRecurringExpenses(props);
 
   return (
@@ -24,29 +25,29 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
       <div className="compact-metrics grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-5">
         <div className="rounded-2xl border border-[#DCE4DB] bg-white p-4 sm:p-5 backdrop-blur-md shadow-lg shadow-black/5">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#5E7165]">Total Comprometido</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#5E7165]">Total comprometido</p>
             <Clock className="h-4 w-4 text-[#795F84]" />
           </div>
           <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#1C3028] money-value">
             {formatearMonto(totalProgramado)}
           </p>
-          <p className="text-[11px] text-[#7A897D] mt-1">Suma mensual de suscripciones fijas</p>
+          <p className="text-[11px] text-[#7A897D] mt-1">Suma mensual de tus pagos fijos</p>
         </div>
 
         <div className="rounded-2xl border border-emerald-500/20 bg-[#EDF5EF] p-4 sm:p-5 backdrop-blur-md shadow-lg shadow-black/5">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#286F50]">Ya Pagado</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#286F50]">Ya pagado</p>
             <CheckCircle2 className="h-4 w-4 text-[#286F50]" />
           </div>
           <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#286F50] money-value">
             {formatearMonto(totalRegistrado)}
           </p>
-          <p className="text-[11px] text-[#7A897D] mt-1">Cobros marcados en {nombreMesVisto}</p>
+          <p className="text-[11px] text-[#7A897D] mt-1">Registrados en {nombreMesVisto}</p>
         </div>
 
         <div className="rounded-2xl border border-[#DCE4DB] bg-white p-4 sm:p-5 backdrop-blur-md shadow-lg shadow-black/5">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#5E7165]">Por Cubrir</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#5E7165]">Por cubrir</p>
             <Zap className="h-4 w-4 text-[#A66E31]" />
           </div>
           <p className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight mt-2 text-[#A66E31] money-value">
@@ -71,7 +72,7 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
                 Tus pagos programados
               </h2>
               <p className="text-xs text-[#5E7165] mt-1">
-                {recurrentes.length} suscripción{recurrentes.length !== 1 ? "es" : ""} · compromisos de{" "}
+                {recurrentes.length} {recurrentes.length === 1 ? "pago" : "pagos"} · compromisos de{" "}
                 <span className="font-bold text-[#263D33]">{nombreMesVisto}</span>
               </p>
             </div>
@@ -151,16 +152,12 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
                           Sin registrar en {nombreMesVisto}
                         </span>
                       ) : esHoy ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#A66E31] animate-pulse">
-                          ⚡ Se cobra HOY
-                        </span>
-                      ) : diasRestantes > 0 ? (
-                        <span className="text-xs text-[#5E7165] font-medium">
-                          Próximo en {diasRestantes} días
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#A66E31]">
+                          <Zap className="h-3 w-3" /> Vence hoy
                         </span>
                       ) : (
-                        <span className="text-xs text-[#5E7165] font-medium">
-                          Fecha de cobro cumplida
+                        <span className={`text-xs font-medium ${diasRestantes < 0 ? "text-[#AA524A]" : "text-[#5E7165]"}`}>
+                          {cuandoVence(diasRestantes)}
                         </span>
                       )}
                     </div>
@@ -169,36 +166,40 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
                   <div className="flex items-center gap-1.5 shrink-0">
                     {yaCobrado ? (
                       <span className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-[#E8EEE7] text-[#7A897D] opacity-50 flex items-center gap-1">
-                        <Zap className="h-3.5 w-3.5" /> Cobrado
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Pagado
                       </span>
                     ) : !rec.categoria_id ? (
                       <span className="px-2 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/10 border border-amber-500/20 text-[#A66E31]">
                         Sin categoría
                       </span>
+                    ) : categoriasArchivadas.has(rec.categoria_id) ? (
+                      <button type="button" onClick={() => abrirModalEditar(rec)} className="min-h-11 px-3 rounded-xl text-xs font-semibold bg-amber-500/10 border border-amber-500/20 text-[#A66E31]">
+                        Categoría archivada: elegir otra
+                      </button>
                     ) : estaProcesando ? (
                       <span className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/10 border border-emerald-500/20 text-[#286F50] flex items-center gap-1.5">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" /> Procesando…
                       </span>
                     ) : (
                       <div className="flex items-center gap-1 bg-emerald-500/10 border border-emerald-500/20 p-1 rounded-xl">
-                        <span className="text-xs font-bold text-[#286F50] pl-1 pr-0.5 uppercase tracking-wider hidden sm:inline">
-                          Pagar:
-                        </span>
+                        <span className="text-xs font-bold text-[#286F50] pl-2 pr-0.5">Pagar</span>
                         <button
                           type="button"
                           onClick={() => ejecutarCobro(rec, "tarjeta")}
-                          className="p-1.5 rounded-lg text-[#286F50] hover:bg-cyan-500 hover:text-[#1C3028] transition-all shadow-sm active:scale-95"
-                          title="Pagar con Tarjeta"
+                          className="flex h-11 w-11 items-center justify-center rounded-lg text-[#286F50] hover:bg-white transition-colors active:scale-95"
+                          title="Pagar con tarjeta"
+                          aria-label={`Registrar ${rec.nombre} como pagado con tarjeta`}
                         >
-                          <CreditCard className="h-3.5 w-3.5" />
+                          <CreditCard className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => ejecutarCobro(rec, "efectivo")}
-                          className="p-1.5 rounded-lg text-[#286F50] hover:bg-amber-500 hover:text-[#1C3028] transition-all shadow-sm active:scale-95"
-                          title="Pagar en Efectivo"
+                          className="flex h-11 w-11 items-center justify-center rounded-lg text-[#286F50] hover:bg-white transition-colors active:scale-95"
+                          title="Pagar en efectivo"
+                          aria-label={`Registrar ${rec.nombre} como pagado en efectivo`}
                         >
-                          <Banknote className="h-3.5 w-3.5" />
+                          <Banknote className="h-4 w-4" />
                         </button>
                       </div>
                     )}
@@ -206,18 +207,20 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
                     <button
                       type="button"
                       onClick={() => abrirModalEditar(rec)}
-                      className="p-1.5 text-[#7A897D] hover:text-[#62688B] rounded-lg transition-all"
-                      title="Editar suscripción"
+                      className="icon-button"
+                      title="Editar pago fijo"
+                      aria-label={`Editar ${rec.nombre}`}
                     >
-                      <Pencil className="h-3.5 w-3.5" />
+                      <Pencil className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
                       onClick={() => solicitarEliminarRecurrente(rec)}
-                      className="p-1.5 text-[#7A897D] hover:text-[#AA524A] rounded-lg transition-all"
-                      title="Eliminar pago recurrente"
+                      className="icon-button hover:!text-[#AA524A]"
+                      title="Eliminar pago fijo"
+                      aria-label={`Eliminar ${rec.nombre}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
@@ -244,7 +247,7 @@ export function RecurringExpenses(props: RecurringExpensesProps) {
             <div className="flex items-center justify-between pb-3 border-b border-[#DCE4DB]">
               <h3 id="titulo-programar-recurrente" className="text-sm font-bold text-[#1C3028] flex items-center gap-2">
                 <Clock className="h-4 w-4 text-[#A66E31]" />
-                {editando ? "Editar suscripción" : "Programar Gasto Recurrente"}
+                {editando ? "Editar pago fijo" : "Programar pago fijo"}
               </h3>
               <button
                 type="button"

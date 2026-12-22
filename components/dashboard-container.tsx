@@ -1,21 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandLogo } from "./brand-logo";
 import { DashboardNavigation, sections } from "./dashboard-navigation";
 import { MonthSelector } from "@/components/month-selector";
 import { ToastNotification } from "@/components/toast-notification";
 import { BottomNavigationBar, type TabId } from "@/components/bottom-navigation-bar";
-import { crearTransaccion } from "@/app/dashboard/actions";
+import { crearTransaccion, eliminarTransaccion } from "@/app/dashboard/actions";
 import { formatearMonto } from "@/lib/format";
 import type { MetodoPago } from "@/lib/types";
 import { useDashboardData, type DashboardInitialData } from "./dashboard/use-dashboard-data";
 import { useDashboardRealtime } from "./dashboard/use-dashboard-realtime";
-import { HistorialModal } from "@/components/historial-modal";
-import { CategoryManagerModal } from "@/components/category-manager-modal";
 import { DashboardContent, type PlanSubTab } from "./dashboard/dashboard-content";
+import { AccountTransactionForm, CategoryManagerModal, HistorialModal, precargarDiferidos } from "./dashboard/diferidos";
 import { HeaderTools } from "./dashboard/header-tools";
-import { AccountTransactionForm, type ValoresInicialesMovimiento } from "./finance/transaction-form";
+import type { ValoresInicialesMovimiento } from "./finance/transaction-form";
 import type { FiltrosLibro } from "@/lib/dashboard/ledger";
 
 export function DashboardContainer({
@@ -47,8 +46,10 @@ export function DashboardContainer({
     initialMeta,
     initialRendimientosAcreditados,
   });
-  const { balance, anio, mes, isPending, toast, cerrarToast, mostrarToast, recargarDatos, cambiarMes } = data;
+  const { datos, anio, mes, isPending, toast, cerrarToast, mostrarToast, recargarDatos, cambiarMes } = data;
+  const { balance } = datos;
   const estadoConexion = useDashboardRealtime(recargarDatos);
+  useEffect(() => precargarDiferidos(), []);
 
   useEffect(() => {
     if (toastSyncMostradoRef.current) return;
@@ -61,7 +62,7 @@ export function DashboardContainer({
     }
   }, [initialRendimientosAcreditados, mostrarToast]);
 
-  async function registrarGastoRecurrente(datos: {
+  const registrarGastoRecurrente = useCallback(async (pago: {
     categoria_id: string;
     monto: number;
     descripcion: string;
@@ -69,20 +70,28 @@ export function DashboardContainer({
     cuenta_id?: string;
     gasto_recurrente_id: string;
     fecha: string;
-  }) {
+  }) => {
     try {
-      await crearTransaccion({
-        categoria_id: datos.categoria_id,
-        monto: datos.monto,
-        descripcion: datos.descripcion,
-        metodo_pago: datos.metodo_pago,
-        cuenta_id: datos.cuenta_id,
-        gasto_recurrente_id: datos.gasto_recurrente_id,
-        fecha: datos.fecha,
+      const { id } = await crearTransaccion({
+        categoria_id: pago.categoria_id,
+        monto: pago.monto,
+        descripcion: pago.descripcion,
+        metodo_pago: pago.metodo_pago,
+        cuenta_id: pago.cuenta_id,
+        gasto_recurrente_id: pago.gasto_recurrente_id,
+        fecha: pago.fecha,
       });
       recargarDatos({
-        texto: `¡Cobro de ${datos.descripcion} registrado con éxito!`,
+        texto: `${pago.descripcion}: ${formatearMonto(Number(pago.monto))} registrado.`,
         tipo: "success",
+        accion: {
+          etiqueta: "Deshacer",
+          ejecutar: () => {
+            eliminarTransaccion(id)
+              .then(() => recargarDatos({ texto: "El pago volvió a quedar pendiente.", tipo: "info" }))
+              .catch(err => mostrarToast({ texto: err instanceof Error ? err.message : "No se pudo deshacer.", tipo: "error" }));
+          },
+        },
       });
     } catch (err) {
       mostrarToast({
@@ -91,26 +100,42 @@ export function DashboardContainer({
       });
       throw err;
     }
-  }
+  }, [mostrarToast, recargarDatos]);
 
   const section = sections.find((item) => item.id === tabActiva)!;
 
-  function verHistorial(filtros: FiltrosLibro = {}) {
+  // Referencias estables: abrir un diálogo o mostrar un aviso no vuelve a dibujar el tablero.
+  const verHistorial = useCallback((filtros: FiltrosLibro = {}) => {
     setFiltrosHistorial(filtros);
     setHistorialAbierto(true);
-  }
+  }, []);
 
-  function cambiarTab(tab: TabId) {
+  const cambiarTab = useCallback((tab: TabId) => {
     if (tab === "asesor") setAsesorVisitado(true);
     setTabActiva(tab);
-  }
+  }, []);
 
-  function abrirFormularioNuevo(valores?: ValoresInicialesMovimiento) {
+  const abrirFormularioNuevo = useCallback((valores?: ValoresInicialesMovimiento) => {
     setValoresCaptura(valores);
     setCapturaAbierta(true);
-  }
+  }, []);
 
   const puedeCapturar = Boolean(balance.actual.finanzas);
+
+  // Atajo de escritorio: "N" abre el registro cuando no se está escribiendo ni hay otro diálogo.
+  useEffect(() => {
+    if (!puedeCapturar) return;
+    function alPulsar(e: KeyboardEvent) {
+      if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const destino = e.target as HTMLElement | null;
+      if (destino?.closest("input, textarea, select, [contenteditable='true']") || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      e.preventDefault();
+      setValoresCaptura(undefined);
+      setCapturaAbierta(true);
+    }
+    document.addEventListener("keydown", alPulsar);
+    return () => document.removeEventListener("keydown", alPulsar);
+  }, [puedeCapturar]);
 
   return (
     <main className={`dashboard-shell${tabActiva === "asesor" ? " dashboard-shell--advisor" : tabActiva === "inicio" ? " dashboard-shell--home" : ""}`}>
@@ -168,34 +193,35 @@ export function DashboardContainer({
         planSubTab={planSubTab}
         onCambiarPlanSubTab={setPlanSubTab}
         asesorVisitado={asesorVisitado}
-        data={data}
+        data={datos}
+        mesDesfasado={balance.actual.anio !== anio || balance.actual.mes !== mes}
         registrarGastoRecurrente={registrarGastoRecurrente}
         onCambiarTab={cambiarTab}
         onVerDetalle={verHistorial}
-        onAbrirFormularioCon={valores => abrirFormularioNuevo(valores)}
+        onAbrirFormularioCon={abrirFormularioNuevo}
       />
 
-      <HistorialModal
-        abierto={historialAbierto}
+      {historialAbierto && <HistorialModal
+        abierto
         onCerrar={() => setHistorialAbierto(false)}
         inicial={filtrosHistorial}
         cuentas={balance.actual.finanzas?.cuentas}
-        categorias={data.categorias}
-        clientes={data.clientes}
+        categorias={datos.categorias}
+        clientes={datos.clientes}
         onCambio={recargarDatos}
-      />
+      />}
 
-      <CategoryManagerModal
-        abierto={categoriasAbiertas}
+      {categoriasAbiertas && <CategoryManagerModal
+        abierto
         onCerrar={() => setCategoriasAbiertas(false)}
-        categorias={data.categorias}
+        categorias={datos.categorias}
         onCambio={recargarDatos}
-      />
+      />}
 
       {capturaAbierta && balance.actual.finanzas && (
         <AccountTransactionForm
-          categorias={data.categorias}
-          clientes={data.clientes}
+          categorias={datos.categorias}
+          clientes={datos.clientes}
           cuentas={balance.actual.finanzas.cuentas}
           valoresIniciales={valoresCaptura}
           onCerrar={() => {

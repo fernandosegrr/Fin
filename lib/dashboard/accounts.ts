@@ -1,4 +1,4 @@
-import { revalidatePath } from "next/cache";
+import { errorDeBaseDatos } from "@/lib/dashboard/errors";
 import { createClient } from "@/lib/supabase/server";
 import { aNumero } from "@/lib/format";
 import { exigirUsuario } from "./shared";
@@ -16,9 +16,11 @@ export async function obtenerCuentas(): Promise<CuentaFinanciera[]> {
   if (r.error) throw new Error(`No se pudieron cargar las cuentas: ${r.error.message}`);
   if (!r.data?.length) {
     const setup = await db.rpc("asegurar_cuentas_financieras");
-    if (setup.error) throw new Error(setup.error.message);
-    r = await db.from("cuentas_financieras").select("*").order("creado_en").order("id");
-    if (r.error) throw new Error(r.error.message);
+    if (setup.error) throw errorDeBaseDatos(setup.error);
+    // React memoriza los GET idénticos dentro de un render y devolvería otra vez la lista vacía;
+    // pasar una señal es la forma documentada de excluir esta lectura.
+    r = await db.from("cuentas_financieras").select("*").order("creado_en").order("id").abortSignal(new AbortController().signal);
+    if (r.error) throw errorDeBaseDatos(r.error);
   }
   return ((r.data ?? []) as CuentaFinanciera[]).map(normalizarCuenta);
 }
@@ -26,7 +28,7 @@ export async function obtenerCuentas(): Promise<CuentaFinanciera[]> {
 export async function exigirCuenta(id: string): Promise<CuentaFinanciera> {
   const db = await createClient();
   const { data, error } = await db.from("cuentas_financieras").select("*").eq("id", id).maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throw errorDeBaseDatos(error);
   if (!data || data.archivada) throw new Error("La cuenta no existe, está archivada o no te pertenece.");
   return normalizarCuenta(data as CuentaFinanciera);
 }
@@ -114,8 +116,7 @@ export async function guardarCuenta(input: {
   }
   cambios.sort((a, b) => String(a.despues.id).localeCompare(String(b.despues.id)));
   const r = await db.rpc("aplicar_plan_financiero", { p_plan: { cuentas_financieras: cambios }, p_lote: crypto.randomUUID(), p_nombre: "Actualizar cuentas y tasas" });
-  if (r.error) throw new Error(r.error.message);
-  revalidatePath("/dashboard");
+  if (r.error) throw errorDeBaseDatos(r.error);
 }
 
 export async function alternarRendimientoAutomatico(cuentaId: string, activo: boolean) {
@@ -132,9 +133,8 @@ export async function alternarRendimientoAutomatico(cuentaId: string, activo: bo
     if (error.code === "42703" || /rendimiento_automatico/i.test(error.message)) {
       throw new Error("Falta ejecutar la migración de rendimientos automáticos en Supabase.");
     }
-    throw new Error(error.message);
+    throw errorDeBaseDatos(error);
   }
-  revalidatePath("/dashboard");
 }
 
 export async function registrarRendimiento(input: { cuenta_id: string; fecha: string; neto?: number; bruto?: number; retencion?: number; descripcion?: string; clave_solicitud: string }) {
@@ -152,15 +152,14 @@ export async function registrarRendimiento(input: { cuenta_id: string; fecha: st
   let categoriaId = cats?.[0]?.id;
   if (!categoriaId) {
     const { data, error } = await db.from("categorias").insert({ user_id: user.id, nombre: "Rendimientos", familia: "Ingresos financieros", tipo: "ingreso", grupo: null, naturaleza: "rendimiento" }).select("id").single();
-    if (error) throw new Error(error.message);
+    if (error) throw errorDeBaseDatos(error);
     categoriaId = data.id;
   }
   const { error } = await db.from("transacciones").insert({ user_id: user.id, cuenta_id: cuenta.id, categoria_id: categoriaId, naturaleza: "rendimiento", monto: neto, interes_bruto: bruto, impuesto_retenido: retencion, fecha: input.fecha, metodo_pago: cuenta.metodo_pago, descripcion: input.descripcion?.trim() || "Interés acreditado", clave_solicitud: input.clave_solicitud });
   if (error) {
     const repetida = error.code === "23505" ? await db.from("transacciones").select("id").eq("user_id", user.id).eq("clave_solicitud", input.clave_solicitud).maybeSingle() : null;
-    if (!repetida?.data) throw new Error(error.message);
+    if (!repetida?.data) throw errorDeBaseDatos(error);
   }
-  revalidatePath("/dashboard");
 }
 
 export async function ajustarSaldoCuenta(cuentaId: string, saldoObjetivo: number, motivo: string) {
@@ -180,9 +179,9 @@ export async function ajustarSaldoCuenta(cuentaId: string, saldoObjetivo: number
   let id = existentes?.[0]?.id;
   if (!id) {
     const { data, error } = await db.from("categorias").insert({ user_id: user.id, nombre: diferencia > 0 ? "Conciliación positiva" : "Conciliación negativa", familia: "Conciliación", tipo: diferencia > 0 ? "ingreso" : "egreso", grupo: diferencia > 0 ? null : "variable", naturaleza }).select("id").single();
-    if (error) throw new Error(error.message); id = data.id;
+    if (error) throw errorDeBaseDatos(error); id = data.id;
   }
   const { error } = await db.from("transacciones").insert({ user_id: user.id, categoria_id: id, cuenta_id: cuentaId, naturaleza, monto: Math.abs(diferencia), descripcion: motivo.trim(), metodo_pago: cuenta.metodo_pago, fecha: hoyISOEnMexico() });
-  if (error) throw new Error(error.message);
-  revalidatePath("/dashboard"); return { diferencia };
+  if (error) throw errorDeBaseDatos(error);
+  return { diferencia };
 }

@@ -38,7 +38,7 @@ export function PresupuestosProgreso({ items, mesISO, onPresupuestosGuardados }:
           <div className="rounded-2xl border border-[#DCE4DB] bg-white p-4 sm:p-5 backdrop-blur-md shadow-lg shadow-black/5">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold uppercase tracking-wider text-[#5E7165]">Total Gastado</p>
-              <span className="text-xs font-bold text-[#AA524A] tabular-nums">
+              <span className={`text-xs font-bold tabular-nums ${limiteTotal < gastoTotal ? "text-[#AA524A]" : "text-[#5E7165]"}`}>
                 {limiteTotal > 0 ? `${Math.round((gastoTotal / limiteTotal) * 100)}%` : "0%"}
               </span>
             </div>

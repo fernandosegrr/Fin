@@ -77,3 +77,19 @@ test("calcularTendenciaYComparativa devuelve delta null cuando el mes anterior f
   assert.equal(comparativaMesAnterior.deltaIngresosPct, null);
   assert.equal(comparativaMesAnterior.deltaGastosPct, null);
 });
+
+test("con el mes en curso se comparan los mismos días y con un mes cerrado, los meses completos", () => {
+  const filas: FilaFinanciera[] = [
+    mov(1000, "ingreso", "2026-11-05"), mov(300, "egreso", "2026-11-10"), mov(0.1, "egreso", "2026-11-21"), mov(700, "egreso", "2026-11-28"),
+    mov(1000, "ingreso", "2026-12-05"), mov(300, "egreso", "2026-12-10"), mov(0.1, "egreso", "2026-12-21"),
+  ];
+  const enCurso = calcularTendenciaYComparativa(cuentas, filas, [], 2026, 12, 6, "2026-12-21").comparativaMesAnterior;
+  assert.equal(enCurso.diaCorte, 21);
+  assert.equal(enCurso.gastosAnteriorAlCorte, 300.1);
+  assert.equal(enCurso.gastosAnterior, 1000.1);
+  assert.equal(enCurso.deltaGastosPct, 0);
+
+  const cerrado = calcularTendenciaYComparativa(cuentas, filas, [], 2026, 12, 6, "2027-01-15").comparativaMesAnterior;
+  assert.equal(cerrado.diaCorte ?? null, null);
+  assert.equal(cerrado.deltaGastosPct, -70);
+});

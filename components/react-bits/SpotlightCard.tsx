@@ -10,7 +10,7 @@ interface SpotlightCardProps extends HTMLAttributes<HTMLDivElement> {
 export function SpotlightCard({
   children,
   className = "",
-  spotlightColor = "#dce4db",
+  spotlightColor = "var(--line)",
   style,
   ...props
 }: SpotlightCardProps) {

@@ -11,4 +11,16 @@ export type ResultadoMensajeAsesor =
 
 export type ResultadoBorrarHistorialAsesor = { ok: true } | { ok: false; error: string };
 
+export interface NotaMemoriaAsesor {
+  id: string;
+  contenido: string;
+  creado_en: string;
+}
+
+export type ResultadoNotasMemoriaAsesor =
+  | { ok: true; notas: NotaMemoriaAsesor[] }
+  | { ok: false; error: string };
+
+export type ResultadoEliminarNotaMemoria = { ok: true } | { ok: false; error: string };
+
 export type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;

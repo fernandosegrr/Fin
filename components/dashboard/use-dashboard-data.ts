@@ -1,12 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import {
-  obtenerBalanceMensual,
-  obtenerDatosDashboard,
-  obtenerPresupuestosConGasto,
-  type BalanceMensual,
-} from "@/app/dashboard/actions";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { obtenerDatosDashboard, type BalanceMensual } from "@/app/dashboard/actions";
 import type {
   Categoria,
   Cliente,
@@ -14,7 +9,7 @@ import type {
   MetaAhorro,
   PresupuestoConGasto,
 } from "@/lib/types";
-import type { ToastMessage } from "@/components/toast-notification";
+import type { AccionToast, ToastMessage } from "@/components/toast-notification";
 
 export interface DashboardInitialData {
   initialBalance: BalanceMensual;
@@ -26,7 +21,11 @@ export interface DashboardInitialData {
   initialRendimientosAcreditados?: { cantidad: number; montoNeto: number };
 }
 
-export type DashboardToast = { texto: string; tipo?: "success" | "error" | "info" };
+type DatosDashboard = Awaited<ReturnType<typeof obtenerDatosDashboard>>;
+
+const claveMes = (anio: number, mes: number) => `${anio}-${mes}`;
+
+export type DashboardToast = { texto: string; tipo?: "success" | "error" | "info"; accion?: AccionToast };
 
 /**
  * Las props del servidor solo siembran el primer render. Revalidaciones pueden
@@ -49,11 +48,14 @@ export function useDashboardData(initial: DashboardInitialData) {
   const recargaTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mesVistaRef = useRef({ anio, mes });
   const balanceCargadoRef = useRef(balance);
+  // Meses ya abiertos: volver a uno lo muestra al instante mientras se comprueba si cambió.
+  // Cualquier cambio de datos vacía la lista, porque un movimiento altera los saldos de los meses siguientes.
+  const mesesVistosRef = useRef(new Map([[claveMes(anio, mes), { balance, presupuestos }]]));
   mesVistaRef.current = { anio, mes };
   balanceCargadoRef.current = balance;
 
   const mostrarToast = useCallback((mensaje: DashboardToast) => {
-    setToast({ id: String(Date.now()), texto: mensaje.texto, tipo: mensaje.tipo ?? "success" });
+    setToast({ id: String(Date.now()), texto: mensaje.texto, tipo: mensaje.tipo ?? "success", accion: mensaje.accion });
   }, []);
   const cerrarToast = useCallback(() => setToast(null), []);
 
@@ -64,8 +66,20 @@ export function useDashboardData(initial: DashboardInitialData) {
     }
   }, []);
 
+  const aplicar = useCallback((datos: DatosDashboard) => {
+    const { anio, mes } = datos.balance.actual;
+    mesesVistosRef.current.set(claveMes(anio, mes), { balance: datos.balance, presupuestos: datos.presupuestos });
+    setBalance(datos.balance);
+    setPresupuestos(datos.presupuestos);
+    setGastosRecurrentes(datos.gastosRecurrentes);
+    setClientes(datos.clientes);
+    setMeta(datos.meta);
+    setCategorias(datos.categorias);
+  }, []);
+
   const recargarDatos = useCallback((mensajeToast?: DashboardToast) => {
     if (mensajeToast) mostrarToast(mensajeToast);
+    mesesVistosRef.current.clear();
     cancelarRecargaPendiente();
     // Una mutación y su evento Realtime suelen llegar casi juntos.
     recargaTimeoutRef.current = setTimeout(() => {
@@ -76,12 +90,7 @@ export function useDashboardData(initial: DashboardInitialData) {
         try {
           const datos = await obtenerDatosDashboard(anioActual, mesActual);
           if (solicitudIdRef.current !== idSolicitud) return;
-          setBalance(datos.balance);
-          setPresupuestos(datos.presupuestos);
-          setGastosRecurrentes(datos.gastosRecurrentes);
-          setClientes(datos.clientes);
-          setMeta(datos.meta);
-          setCategorias(datos.categorias);
+          aplicar(datos);
         } catch (error) {
           if (solicitudIdRef.current !== idSolicitud) return;
           console.error("Error recargando datos del dashboard:", error);
@@ -92,12 +101,17 @@ export function useDashboardData(initial: DashboardInitialData) {
         }
       });
     }, 300);
-  }, [cancelarRecargaPendiente, mostrarToast]);
+  }, [aplicar, cancelarRecargaPendiente, mostrarToast]);
 
   useEffect(() => cancelarRecargaPendiente, [cancelarRecargaPendiente]);
 
-  function cambiarMes(nuevoAnio: number, nuevoMes: number) {
-    if (nuevoAnio === anio && nuevoMes === mes) return;
+  const cambiarMes = useCallback((nuevoAnio: number, nuevoMes: number) => {
+    if (nuevoAnio === mesVistaRef.current.anio && nuevoMes === mesVistaRef.current.mes) return;
+    const visto = mesesVistosRef.current.get(claveMes(nuevoAnio, nuevoMes));
+    if (visto) {
+      setBalance(visto.balance);
+      setPresupuestos(visto.presupuestos);
+    }
     setAnio(nuevoAnio);
     setMes(nuevoMes);
     mesVistaRef.current = { anio: nuevoAnio, mes: nuevoMes };
@@ -106,32 +120,36 @@ export function useDashboardData(initial: DashboardInitialData) {
 
     startTransition(async () => {
       try {
-        const [nuevoBalance, nuevosPresupuestos] = await Promise.all([
-          obtenerBalanceMensual(nuevoAnio, nuevoMes),
-          obtenerPresupuestosConGasto(nuevoAnio, nuevoMes),
-        ]);
+        // Next ejecuta las Server Actions de una en una: pedirlo todo junto ahorra un viaje completo.
+        const datos = await obtenerDatosDashboard(nuevoAnio, nuevoMes);
         if (solicitudIdRef.current !== idSolicitud) return;
-        setBalance(nuevoBalance);
-        setPresupuestos(nuevosPresupuestos);
+        aplicar(datos);
       } catch (error) {
         if (solicitudIdRef.current !== idSolicitud) return;
+        // Si ya se mostraba una copia de ese mes, se queda a la vista y solo se avisa.
         const { anio: anioCargado, mes: mesCargado } = balanceCargadoRef.current.actual;
         setAnio(anioCargado);
         setMes(mesCargado);
         mesVistaRef.current = { anio: anioCargado, mes: mesCargado };
         console.error("Error cambiando de mes:", error);
-        mostrarToast({ texto: "No se pudo cargar ese mes. Intenta de nuevo.", tipo: "error" });
+        mostrarToast({
+          texto: visto
+            ? "No se pudieron actualizar los datos. Los que ves en pantalla podrían no ser los más recientes."
+            : "No se pudo cargar ese mes. Intenta de nuevo.",
+          tipo: "error",
+        });
       }
     });
-  }
+  }, [aplicar, cancelarRecargaPendiente, mostrarToast]);
+
+  // Separado del aviso y del mes elegido: así mostrar un mensaje no vuelve a dibujar todo el tablero.
+  const datos = useMemo(
+    () => ({ categorias, balance, presupuestos, gastosRecurrentes, clientes, meta, isPending, recargarDatos }),
+    [categorias, balance, presupuestos, gastosRecurrentes, clientes, meta, isPending, recargarDatos],
+  );
 
   return {
-    categorias,
-    balance,
-    presupuestos,
-    gastosRecurrentes,
-    clientes,
-    meta,
+    datos,
     anio,
     mes,
     isPending,

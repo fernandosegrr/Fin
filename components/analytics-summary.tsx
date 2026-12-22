@@ -39,8 +39,10 @@ export function AnalyticsSummary({
   // `egresosPorCategoria` ya llega ordenado de mayor a menor desde el servidor.
   const topCategoria = egresosPorCategoria[0] ?? { nombre: "Sin egresos", monto: 0 };
 
-  const porcentajeFijo = totalEgresos > 0 ? Math.round((egresosFijos / totalEgresos) * 100) : 0;
-  const porcentajeVariable = totalEgresos > 0 ? Math.round((egresosVariables / totalEgresos) * 100) : 0;
+  // Se reparten entre sí (compras clasificadas) para que siempre sumen 100%.
+  const clasificado = egresosFijos + egresosVariables;
+  const porcentajeFijo = clasificado > 0 ? Math.round((egresosFijos / clasificado) * 100) : 0;
+  const porcentajeVariable = clasificado > 0 ? 100 - porcentajeFijo : 0;
 
   return (
     <section className="mt-4">
@@ -61,7 +63,7 @@ export function AnalyticsSummary({
           <p className="mt-1.5 text-base sm:text-lg font-bold text-[#1C3028] tabular-nums money-value">
             {formatearMonto(promedioDiario)}
           </p>
-          <p className="mt-0.5 text-xs text-[#5E7165] truncate">por día del mes</p>
+          <p className="mt-0.5 text-xs text-[#5E7165] truncate">en {diasTranscurridos} {diasTranscurridos === 1 ? "día" : "días"}</p>
         </SpotlightCard>
 
         {/* Categoria Top */}
@@ -94,23 +96,21 @@ export function AnalyticsSummary({
           {/* Progress bar dual */}
           <div className="h-2 w-full bg-[#E8EEE7] rounded-full overflow-hidden flex mt-2">
             <div
-              className="h-full bg-indigo-500 transition-all duration-500"
+              className="h-full bg-[#286F50] transition-all duration-500"
               style={{ width: `${porcentajeFijo}%` }}
-              title={`Fijos: ${formatearMonto(egresosFijos)}`}
             />
             <div
-              className="h-full bg-amber-500 transition-all duration-500"
+              className="h-full bg-[#D3A266] transition-all duration-500"
               style={{ width: `${porcentajeVariable}%` }}
-              title={`Variables: ${formatearMonto(egresosVariables)}`}
             />
           </div>
 
           <div className="mt-2 flex items-center justify-between text-xs text-[#5E7165]">
             <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-indigo-500 shrink-0" /> Fijo: <span className="money-value">{formatearMonto(egresosFijos)}</span>
+              <span className="h-2 w-2 rounded-full bg-[#286F50] shrink-0" /> Fijo: <span className="money-value">{formatearMonto(egresosFijos)}</span>
             </span>
             <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" /> Var: <span className="money-value">{formatearMonto(egresosVariables)}</span>
+              <span className="h-2 w-2 rounded-full bg-[#D3A266] shrink-0" /> Var: <span className="money-value">{formatearMonto(egresosVariables)}</span>
             </span>
           </div>
         </SpotlightCard>

@@ -4,6 +4,7 @@ import { Flag, Pencil, Trash2, X, Loader2, Target, Check } from "lucide-react";
 import { SpotlightCard } from "@/components/react-bits/SpotlightCard";
 import { GlowButton } from "@/components/react-bits/GlowButton";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { formatearFechaLarga } from "@/lib/dates";
 import { formatearMonto } from "@/lib/format";
 import type { CuentaConSaldo } from "@/lib/finance/types";
 import type { MetaAhorro } from "@/lib/types";
@@ -29,7 +30,6 @@ export function SavingsGoalCard({ meta, saldoActual, cuentas = [], onCambio }: P
   return (
     <>
       <SpotlightCard
-        spotlightColor="#C8DCCB"
         className="relative overflow-hidden bg-white border border-[#DCE4DB] p-5 sm:p-6 rounded-3xl shadow-xl shadow-black/5"
       >
         <div className="flex items-start justify-between gap-3">
@@ -98,7 +98,7 @@ export function SavingsGoalCard({ meta, saldoActual, cuentas = [], onCambio }: P
 
             <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#5E7165]">
               <span className="font-medium">
-                {meta.fecha_limite ? `Límite: ${meta.fecha_limite}` : "Sin fecha límite"}
+                {meta.fecha_limite ? `Límite: ${formatearFechaLarga(meta.fecha_limite)}` : "Sin fecha límite"}
               </span>
               <span className="font-semibold text-[#263D33]">
                 {restante >= 0.01 ? (

@@ -1,5 +1,5 @@
 import { DashboardContainer } from "@/components/dashboard-container";
-import { obtenerDatosDashboard } from "./actions";
+import { obtenerDatosDashboard } from "@/lib/dashboard/dashboard";
 import { createClient } from "@/lib/supabase/server";
 import { esErrorTransitorio, reintentarLectura } from "@/lib/supabase/retry";
 import { redirect } from "next/navigation";

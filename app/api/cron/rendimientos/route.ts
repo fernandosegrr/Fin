@@ -54,20 +54,29 @@ async function ejecutarCron(request: Request) {
   let totalAcreditados = 0;
   let montoNetoTotal = 0;
 
+  let fallidos = 0;
+
   for (const userId of usuarios) {
-    const res = await sincronizarRendimientosAutomaticos({ db: admin, userId });
-    totalAcreditados += res.acreditados;
-    montoNetoTotal = Math.round((montoNetoTotal + res.montoNeto) * 100) / 100;
+    // El fallo de una persona no debe dejar sin acreditar a las que siguen.
+    try {
+      const res = await sincronizarRendimientosAutomaticos({ db: admin, userId });
+      totalAcreditados += res.acreditados;
+      montoNetoTotal = Math.round((montoNetoTotal + res.montoNeto) * 100) / 100;
+    } catch (error) {
+      fallidos += 1;
+      console.error("Error acreditando rendimientos de un usuario:", error);
+    }
   }
 
   return NextResponse.json(
     {
-      ok: true,
-      usuariosProcesados: usuarios.length,
+      ok: fallidos === 0,
+      usuariosProcesados: usuarios.length - fallidos,
+      usuariosFallidos: fallidos,
       totalAcreditados,
       montoNetoTotal,
     },
-    { headers: NO_STORE_HEADERS },
+    { status: fallidos === 0 ? 200 : 500, headers: NO_STORE_HEADERS },
   );
 }
 

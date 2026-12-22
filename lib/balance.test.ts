@@ -62,3 +62,15 @@ test("agrupar gym y salud conserva el cobro recurrente como fijo y los suplement
   assert.equal(total.egresosVariables, 350.1);
   assert.deepEqual(total.egresosPorCategoria.map(c => c.monto), [950.1]);
 });
+
+test("los totales se acumulan en centavos y no arrastran error de coma flotante", () => {
+  const muchas: FilaParaTotales[] = Array.from({ length: 1000 }, (_, i) => ({
+    monto: i % 2 ? 0.1 : 0.2,
+    metodo_pago: "tarjeta",
+    categoria: { id: "comida", nombre: "Comida", tipo: "egreso", grupo: "variable" },
+  }));
+  const total = calcularTotalesDetallados(muchas);
+  assert.equal(total.egresos, 150);
+  assert.equal(total.tarjeta.neto, -150);
+  assert.equal(total.egresosPorCategoria[0].monto, 150);
+});

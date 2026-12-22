@@ -1,13 +1,11 @@
 /* Service worker mínimo: solo cachea iconos/logo/manifest.
    No intercepta documentos ni chunks de Next.js (se pondrían viejos
    al desplegar y la PWA serviría JS roto). */
-const CACHE = "nexfin-static-v1";
+const CACHE = "nexfin-static-v3";
 const ASSETS = [
-  "/logo.png",
-  "/icon.png",
+  "/icons/logo-156.webp",
   "/apple-touch-icon.png",
   "/icons/icon-192x192.png",
-  "/icons/icon-512x512.png",
   "/manifest.json",
 ];
 

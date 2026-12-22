@@ -1,4 +1,5 @@
 import { errorDeBaseDatos } from "@/lib/dashboard/errors";
+import { esErrorTransitorio } from "@/lib/supabase/retry";
 import { createClient } from "@/lib/supabase/server";
 import { esFechaISO, hoyISOEnMexico } from "@/lib/dates";
 import type { Categoria, Cliente, MetodoPago } from "@/lib/types";
@@ -15,12 +16,17 @@ export function fechaOHoy(fecha?: string): string {
   return fecha;
 }
 
-export async function exigirUsuario(supabase: ClienteSupabase) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) throw new Error("No autenticado.");
-  return user;
+/**
+ * Valida la firma y la vigencia del token, igual que el middleware y la página.
+ * No consulta a Auth en cada escritura: RLS vuelve a comprobar el mismo token
+ * en la base de datos, que es quien decide qué filas se pueden tocar.
+ */
+export async function exigirUsuario(supabase: ClienteSupabase): Promise<{ id: string }> {
+  const { data, error } = await supabase.auth.getClaims();
+  if (error && esErrorTransitorio(error)) throw new Error("No se pudo comprobar tu sesión. Inténtalo de nuevo.");
+  const id = data?.claims?.sub;
+  if (!id) throw new Error("Tu sesión venció. Vuelve a iniciar sesión.");
+  return { id };
 }
 
 export async function exigirCategoriaDelUsuario(

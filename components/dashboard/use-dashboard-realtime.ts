@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { enReposo } from "@/components/ui/diferir";
+import type { createClient } from "@/lib/supabase/client";
 import type { RecargarDatos } from "./use-dashboard-data";
+
+type ClienteNavegador = ReturnType<typeof createClient>;
 
 export type EstadoConexion = "conectando" | "vivo" | "caido";
 
@@ -11,15 +14,15 @@ export function useDashboardRealtime(recargarDatos: RecargarDatos): EstadoConexi
   const [estadoConexion, setEstadoConexion] = useState<EstadoConexion>("conectando");
 
   useEffect(() => {
-    const supabase = createClient();
-    let canal: ReturnType<typeof supabase.channel> | null = null;
+    let supabase: ClienteNavegador | null = null;
+    let canal: ReturnType<ClienteNavegador["channel"]> | null = null;
     let cancelado = false;
     let estabaConectado = true;
     let algunaVezVivo = false;
     let ultimoFoco = Date.now();
     let buscandoSesion = false;
 
-    function suscribir(userId: string) {
+    function suscribir(supabase: ClienteNavegador, userId: string) {
       if (canal) supabase.removeChannel(canal);
       const filtro = `user_id=eq.${userId}`;
       canal = supabase
@@ -46,6 +49,8 @@ export function useDashboardRealtime(recargarDatos: RecargarDatos): EstadoConexi
       if (cancelado || buscandoSesion) return;
       buscandoSesion = true;
       try {
+        // Solo el tiempo real usa este cliente en el navegador: se descarga aparte para no retrasar la primera carga.
+        supabase ??= (await import("@/lib/supabase/client")).createClient();
         const { data: { session }, error } = await supabase.auth.getSession();
         if (cancelado) return;
         if (error || !session?.user) {
@@ -54,7 +59,7 @@ export function useDashboardRealtime(recargarDatos: RecargarDatos): EstadoConexi
           if (error) console.warn("No se pudo recuperar la sesión de Realtime:", error);
           return;
         }
-        suscribir(session.user.id);
+        suscribir(supabase, session.user.id);
       } catch (error) {
         if (!cancelado) {
           estabaConectado = false;
@@ -65,7 +70,7 @@ export function useDashboardRealtime(recargarDatos: RecargarDatos): EstadoConexi
         buscandoSesion = false;
       }
     }
-    void restablecerSuscripcion();
+    enReposo(() => void restablecerSuscripcion());
 
     function alRecuperarActividad() {
       if (cancelado || document.visibilityState !== "visible") return;
@@ -84,7 +89,7 @@ export function useDashboardRealtime(recargarDatos: RecargarDatos): EstadoConexi
       document.removeEventListener("visibilitychange", alRecuperarActividad);
       window.removeEventListener("focus", alRecuperarActividad);
       window.removeEventListener("online", alRecuperarActividad);
-      if (canal) supabase.removeChannel(canal);
+      if (canal) supabase?.removeChannel(canal);
     };
   }, [recargarDatos]);
 

@@ -1,3 +1,4 @@
+import { errorDeBaseDatos } from "@/lib/dashboard/errors";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { hoyISOEnMexico } from "@/lib/dates";
@@ -58,7 +59,7 @@ export async function acreditarRendimientosPendientes(opciones: {
       .select("clave_solicitud")
       .eq("user_id", userId)
       .in("clave_solicitud", lote);
-    if (error) throw new Error(error.message);
+    if (error) throw errorDeBaseDatos(error);
     for (const row of data ?? []) {
       if (row.clave_solicitud) existentes.add(String(row.clave_solicitud));
     }
@@ -76,7 +77,7 @@ export async function acreditarRendimientosPendientes(opciones: {
     .eq("naturaleza", "rendimiento")
     .eq("archivada", false)
     .limit(1);
-  if (ec) throw new Error(ec.message);
+  if (ec) throw errorDeBaseDatos(ec);
 
   let categoriaId = cats?.[0]?.id as string | undefined;
   let categoriaNombre = (cats?.[0]?.nombre as string | undefined) || "Rendimientos";
@@ -93,7 +94,7 @@ export async function acreditarRendimientosPendientes(opciones: {
       })
       .select("id, nombre")
       .single();
-    if (error) throw new Error(error.message);
+    if (error) throw errorDeBaseDatos(error);
     categoriaId = String(data.id);
     categoriaNombre = String(data.nombre || "Rendimientos");
   }
@@ -152,7 +153,7 @@ export async function acreditarRendimientosPendientes(opciones: {
           creado_en: String(data.creado_en),
         });
       } else if (error && error.code !== "23505") {
-        throw new Error(error.message);
+        throw errorDeBaseDatos(error);
       }
     }
   } else if (errorLote) {

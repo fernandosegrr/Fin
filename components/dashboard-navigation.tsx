@@ -65,6 +65,8 @@ export function DashboardNavigation({
           <button
             type="button"
             onClick={onNuevo}
+            aria-keyshortcuts="N"
+            title="Nuevo movimiento (tecla N)"
             className="finance-action-primary w-full justify-center shadow-sm"
           >
             <Plus size={17} />

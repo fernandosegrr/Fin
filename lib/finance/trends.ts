@@ -21,8 +21,17 @@ export interface ComparativaMesAnterior {
   ingresosAnterior: number;
   gastosAnterior: number;
   rendimientoAnterior: number;
+  /** Con el mes en curso compara los mismos días; con un mes cerrado, los meses completos. */
   deltaIngresosPct: number | null;
   deltaGastosPct: number | null;
+  /** Último día incluido en ambos lados, o `null` si se comparan meses completos. */
+  diaCorte?: number | null;
+  ingresosAnteriorAlCorte?: number;
+  gastosAnteriorAlCorte?: number;
+}
+
+function variacionPct(actual: number, previo: number): number | null {
+  return previo > 0 ? Math.round(((actual - previo) / previo) * 100) : null;
 }
 
 export function calcularTendenciaYComparativa(
@@ -32,6 +41,7 @@ export function calcularTendenciaYComparativa(
   anio: number,
   mes: number,
   cantidadMeses = 6,
+  fechaHoy?: string,
 ): { tendencia6Meses: PuntoTendencia6Meses[]; comparativaMesAnterior: ComparativaMesAnterior } {
   const totalMeses = Math.max(2, Math.trunc(cantidadMeses));
   const periodos: { anio: number; mes: number; clave: string }[] = [];
@@ -54,6 +64,13 @@ export function calcularTendenciaYComparativa(
     buckets.set(p.clave, { ingresos: 0, gastos: 0, ahorroNeto: 0, rendimientos: 0 });
   }
 
+  // A mitad de mes, comparar contra el mes anterior completo haría parecer que siempre se gasta menos.
+  const esMesEnCurso = fechaHoy?.slice(0, 7) === periodos[periodos.length - 1].clave;
+  const diaHoy = esMesEnCurso ? Number(fechaHoy!.slice(8, 10)) : 0;
+  const diaCorte = esMesEnCurso && diaHoy < new Date(Date.UTC(anio, mes, 0)).getUTCDate() ? diaHoy : null;
+  const clavesComparadas = periodos.slice(-2).map(p => p.clave);
+  const alCorte = new Map(clavesComparadas.map(clave => [clave, { ingresos: 0, gastos: 0 }]));
+
   const porId = new Map(cuentas.map(c => [c.id, c]));
   const defecto = (metodo?: string) => cuentas.find(c => c.codigo === (metodo === "efectivo" ? "efectivo" : "principal"))?.id;
 
@@ -73,15 +90,19 @@ export function calcularTendenciaYComparativa(
     if (!bucket) continue;
     const n = naturalezaDe(t);
     const montoCent = centavos(t.monto);
+    const corte = diaCorte === null || Number(t.fecha.slice(8, 10)) <= diaCorte ? alCorte.get(clave) : undefined;
     if (n === "traspaso") {
       registrarTraspaso(clave, t.cuenta_id ?? defecto(t.metodo_pago), t.cuenta_destino_id, montoCent);
     } else if (n === "ingreso" || n === "apoyo" || n === "rendimiento") {
       bucket.ingresos += montoCent;
+      if (corte) corte.ingresos += montoCent;
       if (n === "rendimiento") bucket.rendimientos += montoCent;
     } else if (n === "egreso") {
       bucket.gastos += montoCent;
+      if (corte) corte.gastos += montoCent;
     } else if (n === "reembolso") {
       bucket.gastos -= montoCent;
+      if (corte) corte.gastos -= montoCent;
     }
   }
 
@@ -110,16 +131,19 @@ export function calcularTendenciaYComparativa(
     };
   });
 
-  const actual = serie[serie.length - 1];
   const previo = serie[serie.length - 2];
+  const [previoAlCorte, actualAlCorte] = clavesComparadas.map(clave => alCorte.get(clave)!);
 
   const comparativaMesAnterior: ComparativaMesAnterior = {
     nombreMesAnterior: previo.nombreMes,
     ingresosAnterior: previo.ingresos,
     gastosAnterior: previo.gastos,
     rendimientoAnterior: previo.rendimientos,
-    deltaIngresosPct: previo.ingresos > 0 ? Math.round(((actual.ingresos - previo.ingresos) / previo.ingresos) * 100) : null,
-    deltaGastosPct: previo.gastos > 0 ? Math.round(((actual.gastos - previo.gastos) / previo.gastos) * 100) : null,
+    deltaIngresosPct: variacionPct(actualAlCorte.ingresos, previoAlCorte.ingresos),
+    deltaGastosPct: variacionPct(actualAlCorte.gastos, previoAlCorte.gastos),
+    diaCorte,
+    ingresosAnteriorAlCorte: previoAlCorte.ingresos / 100,
+    gastosAnteriorAlCorte: previoAlCorte.gastos / 100,
   };
 
   return {

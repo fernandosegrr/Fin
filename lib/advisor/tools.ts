@@ -1,14 +1,12 @@
 import { esFechaISO } from "@/lib/dates";
 import { aNumero, formatearMonto } from "@/lib/format";
-import { patronBusqueda, valorLogico } from "@/lib/search";
 import { crearCliente } from "@/lib/dashboard/clients";
 import { actualizarTransaccion, crearTransaccion, eliminarTransaccion } from "@/lib/dashboard/transactions";
 import { obtenerCategorias } from "@/lib/dashboard/categories";
-import { esErrorEsquemaClientes } from "@/lib/dashboard/shared";
 import { MAX_NOTAS_MEMORIA } from "./config";
 import { sanitizarDato } from "./utils";
 import type { SupabaseServerClient } from "./types";
-import type { Categoria, MetodoPago, TransaccionConCategoria } from "@/lib/types";
+import type { Categoria, MetodoPago } from "@/lib/types";
 import { obtenerCuentas } from "@/lib/dashboard/accounts";
 import { resolverCuenta } from "./finance-tools";
 import { NATURALEZAS, type NaturalezaMovimiento } from "@/lib/finance/types";
@@ -84,6 +82,91 @@ export async function ejecutarGuardarNotaMemoria(
   return "Nota guardada correctamente.";
 }
 
+export async function ejecutarEliminarNotaMemoria(
+  supabase: SupabaseServerClient,
+  userId: string,
+  argumentosCrudos: string,
+): Promise<string> {
+  let parsed: { id?: unknown; texto?: unknown; contenido?: unknown };
+  try {
+    parsed = JSON.parse(argumentosCrudos || "{}") as typeof parsed;
+  } catch {
+    return "Error: argumentos inválidos para eliminar_nota_memoria.";
+  }
+
+  const id = limpiarId(parsed.id);
+  const textoBuscado =
+    typeof parsed.texto === "string"
+      ? parsed.texto.trim()
+      : typeof parsed.contenido === "string"
+        ? parsed.contenido.trim()
+        : "";
+
+  if (!id && !textoBuscado) {
+    return "Error: indica el id o el texto de la nota que quieres olvidar.";
+  }
+
+  if (id) {
+    if (!/^[a-f0-9-]{36}$/i.test(id)) {
+      return `Error: el id "${id}" no es válido.`;
+    }
+    const { data: encontrada, error: errorLectura } = await supabase
+      .from("notas_memoria_asesor")
+      .select("id, contenido")
+      .eq("id", id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (errorLectura) {
+      return `Error: no se pudo buscar la nota (${errorLectura.message}).`;
+    }
+    if (!encontrada) {
+      return `Error: no encontré ninguna nota de memoria con id "${id}".`;
+    }
+    const { error: errorBorrado } = await supabase
+      .from("notas_memoria_asesor")
+      .delete()
+      .eq("id", encontrada.id)
+      .eq("user_id", userId);
+    if (errorBorrado) {
+      return `Error: no se pudo eliminar la nota (${errorBorrado.message}).`;
+    }
+    return `Nota olvidada correctamente: "${sanitizarDato(String(encontrada.contenido), 120)}".`;
+  }
+
+  const { data: notas, error: errorLista } = await supabase
+    .from("notas_memoria_asesor")
+    .select("id, contenido")
+    .eq("user_id", userId);
+  if (errorLista) {
+    return `Error: no se pudieron consultar las notas (${errorLista.message}).`;
+  }
+
+  const norm = textoBuscado.toLocaleLowerCase("es-MX");
+  const exactas = (notas ?? []).filter((n) => String(n.contenido).trim().toLocaleLowerCase("es-MX") === norm);
+  const candidatas =
+    exactas.length > 0
+      ? exactas
+      : (notas ?? []).filter((n) => String(n.contenido).toLocaleLowerCase("es-MX").includes(norm));
+
+  if (candidatas.length === 0) {
+    return `Error: no encontré ninguna nota de memoria que coincida con "${sanitizarDato(textoBuscado, 80)}".`;
+  }
+  if (candidatas.length > 1) {
+    return `Error: hay varias notas parecidas (${candidatas.map((c) => `[id:${c.id}] ${sanitizarDato(String(c.contenido), 60)}`).join(" | ")}). Indica el id exacto.`;
+  }
+
+  const unica = candidatas[0];
+  const { error: errorBorrado } = await supabase
+    .from("notas_memoria_asesor")
+    .delete()
+    .eq("id", unica.id)
+    .eq("user_id", userId);
+  if (errorBorrado) {
+    return `Error: no se pudo eliminar la nota (${errorBorrado.message}).`;
+  }
+  return `Nota olvidada correctamente: "${sanitizarDato(String(unica.contenido), 120)}".`;
+}
+
 export async function ejecutarRegistrarMovimiento(argumentosCrudos: string, claveSolicitud?: string): Promise<{ texto: string; modificado: boolean }> {
   let parsed: {
     tipo?: unknown;
@@ -136,19 +219,25 @@ export async function ejecutarRegistrarMovimiento(argumentosCrudos: string, clav
   }
 
   let clienteId: string | null = null;
-  if (tipo === "ingreso" && nombreCliente) {
-    const creado = await crearCliente(nombreCliente);
-    clienteId = creado.id;
-  }
+  let metodoFinal: MetodoPago = metodo;
+  let nombreCuentaUsada: string | null = null;
 
   try {
-    const cuenta = typeof parsed.cuenta === "string" ? resolverCuenta(await obtenerCuentas(), parsed.cuenta) : null;
+    if (tipo === "ingreso" && nombreCliente) {
+      const creado = await crearCliente(nombreCliente);
+      clienteId = creado.id;
+    }
+    const cuenta = typeof parsed.cuenta === "string" && parsed.cuenta.trim() ? resolverCuenta(await obtenerCuentas(), parsed.cuenta) : null;
+    if (cuenta) {
+      metodoFinal = cuenta.metodo_pago;
+      nombreCuentaUsada = cuenta.nombre;
+    }
     if (parsed.naturaleza && !(NATURALEZAS as readonly unknown[]).includes(parsed.naturaleza)) throw new Error("El tipo de movimiento no es válido.");
     await crearTransaccion({
       categoria_id: categoria.id,
       monto,
       descripcion: descripcion || null,
-      metodo_pago: metodo,
+      metodo_pago: metodoFinal,
       fecha: fecha || undefined,
       cliente_id: clienteId,
       clave_solicitud: claveSolicitud,
@@ -162,128 +251,9 @@ export async function ejecutarRegistrarMovimiento(argumentosCrudos: string, clav
   }
 
   return {
-    texto: `Movimiento registrado: ${tipo} de ${formatearMonto(monto)} en ${categoria.nombre} (${metodo})${descripcion ? ` — ${descripcion}` : ""}${nombreCliente ? ` · cliente ${nombreCliente}` : ""}.`,
+    texto: `Movimiento registrado: ${tipo} de ${formatearMonto(monto)} en ${categoria.nombre}${nombreCuentaUsada ? ` · cuenta ${nombreCuentaUsada}` : ""} (${metodoFinal})${descripcion ? ` — ${descripcion}` : ""}${nombreCliente ? ` · cliente ${nombreCliente}` : ""}.`,
     modificado: true,
   };
-}
-
-export async function ejecutarConsultarMovimientos(
-  supabase: SupabaseServerClient,
-  userId: string,
-  argumentosCrudos: string,
-): Promise<string> {
-  let parsed: {
-    busqueda?: unknown;
-    tipo?: unknown;
-    metodo_pago?: unknown;
-    categoria?: unknown;
-    fecha_inicio?: unknown;
-    fecha_fin?: unknown;
-    orden?: unknown;
-    limite?: unknown;
-  } = {};
-  try {
-    parsed = (JSON.parse(argumentosCrudos || "{}") as typeof parsed) ?? {};
-  } catch {
-    return "Error: argumentos inválidos para consultar_movimientos.";
-  }
-
-  const busqueda = typeof parsed.busqueda === "string" ? parsed.busqueda.trim() : "";
-  const tipo = parsed.tipo === "ingreso" || parsed.tipo === "egreso" ? parsed.tipo : null;
-  const metodoPago: MetodoPago | null =
-    parsed.metodo_pago === "efectivo" || parsed.metodo_pago === "tarjeta" ? parsed.metodo_pago : null;
-  const nombreCat = typeof parsed.categoria === "string" ? parsed.categoria.trim() : "";
-  const fechaInicio = typeof parsed.fecha_inicio === "string" && esFechaISO(parsed.fecha_inicio.trim()) ? parsed.fecha_inicio.trim() : null;
-  const fechaFin = typeof parsed.fecha_fin === "string" && esFechaISO(parsed.fecha_fin.trim()) ? parsed.fecha_fin.trim() : null;
-  const ordenMayorMonto = parsed.orden === "mayor_monto";
-  const limiteRaw = typeof parsed.limite === "number" ? parsed.limite : Number(parsed.limite);
-  const limite = Number.isFinite(limiteRaw) ? Math.min(Math.max(Math.trunc(limiteRaw), 1), 50) : 25;
-
-  const categorias = await obtenerCategorias();
-  let idsCategoriasFiltro: string[] | null = null;
-  if (nombreCat) {
-    const norm = nombreCat.toLocaleLowerCase("es-MX");
-    const coincidentes = categorias.filter(
-      (c) =>
-        (!tipo || c.tipo === tipo) &&
-        (c.nombre.toLocaleLowerCase("es-MX").includes(norm) || norm.includes(c.nombre.toLocaleLowerCase("es-MX"))),
-    );
-    if (coincidentes.length === 0) {
-      return `No se encontraron categorías que coincidan con "${nombreCat}".`;
-    }
-    idsCategoriasFiltro = coincidentes.map((c) => c.id);
-  } else if (tipo) {
-    idsCategoriasFiltro = categorias.filter((c) => c.tipo === tipo).map((c) => c.id);
-  }
-
-  async function ejecutarQuery(conClientes: boolean) {
-    const select = conClientes
-      ? "*, categoria:categorias(id, nombre, tipo, grupo), cliente:clientes(id, nombre)"
-      : "*, categoria:categorias(id, nombre, tipo, grupo)";
-    let query = supabase
-      .from("transacciones")
-      .select(select, { count: "exact" })
-      .eq("user_id", userId);
-
-    if (idsCategoriasFiltro) {
-      if (idsCategoriasFiltro.length === 0) return { data: [], count: 0, error: null };
-      query = query.in("categoria_id", idsCategoriasFiltro);
-    }
-    if (metodoPago) query = query.eq("metodo_pago", metodoPago);
-    if (fechaInicio) query = query.gte("fecha", fechaInicio);
-    if (fechaFin) query = query.lte("fecha", fechaFin);
-
-    if (busqueda) {
-      const q = patronBusqueda(busqueda);
-      const partes = [`descripcion.ilike.${valorLogico(q)}`];
-      const normBusqueda = busqueda.toLocaleLowerCase("es-MX");
-      const catIds = categorias
-        .filter((c) => c.nombre.toLocaleLowerCase("es-MX").includes(normBusqueda))
-        .map((c) => valorLogico(c.id));
-      if (catIds.length) partes.push(`categoria_id.in.(${catIds.join(",")})`);
-      if (conClientes) {
-        const clis = await supabase.from("clientes").select("id").ilike("nombre", q);
-        if (!clis.error && clis.data?.length) {
-          const cliIds = clis.data.map((c) => valorLogico(String(c.id)));
-          partes.push(`cliente_id.in.(${cliIds.join(",")})`);
-        }
-      }
-      query = query.or(partes.join(","));
-    }
-
-    if (ordenMayorMonto) {
-      query = query.order("monto", { ascending: false }).order("fecha", { ascending: false });
-    } else {
-      query = query.order("fecha", { ascending: false }).order("creado_en", { ascending: false });
-    }
-
-    return query.limit(limite);
-  }
-
-  let res = await ejecutarQuery(true);
-  if (res.error && esErrorEsquemaClientes(res.error.message)) {
-    res = await ejecutarQuery(false);
-  }
-  if (res.error) {
-    return `Error al consultar movimientos: ${res.error.message}`;
-  }
-
-  const filas = (res.data ?? []) as unknown as TransaccionConCategoria[];
-  const totalEncontrados = res.count ?? filas.length;
-  if (filas.length === 0) {
-    return "No se encontraron compras ni movimientos con esos criterios.";
-  }
-
-  const sumaMuestra = filas.reduce((acc, t) => acc + aNumero(t.monto), 0);
-  const lineas = filas.map((t) => {
-    const tipoMov = t.categoria?.tipo === "ingreso" ? "Ingreso" : "Egreso";
-    const cat = t.categoria?.nombre ? sanitizarDato(t.categoria.nombre, 50) : "Sin categoría";
-    const det = t.descripcion ? `"${sanitizarDato(t.descripcion, 120)}"` : "(sin descripción)";
-    const cli = t.cliente?.nombre ? ` · cliente: ${sanitizarDato(t.cliente.nombre, 50)}` : "";
-    return `- [${t.fecha}] ${tipoMov} ${formatearMonto(aNumero(t.monto))} | ${cat} | ${t.metodo_pago ?? "tarjeta"} | Detalle: ${det}${cli} | id:${t.id}`;
-  });
-
-  return `Resultados: mostrando ${filas.length} de ${totalEncontrados} movimientos (suma de los mostrados: ${formatearMonto(sumaMuestra)}):\n${lineas.join("\n")}`;
 }
 
 export async function ejecutarEditarMovimiento(
@@ -420,6 +390,7 @@ export async function ejecutarEliminarMovimiento(
     .select("id, monto, descripcion, fecha, metodo_pago")
     .eq("id", id)
     .eq("user_id", userId)
+    .is("eliminado_en", null)
     .maybeSingle();
 
   if (!actual) {

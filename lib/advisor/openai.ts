@@ -43,6 +43,22 @@ const HERRAMIENTA_GUARDAR_NOTA = {
   },
 };
 
+const HERRAMIENTA_ELIMINAR_NOTA = {
+  type: "function" as const,
+  function: {
+    name: "eliminar_nota_memoria",
+    description:
+      "Olvida o elimina una nota guardada previamente en la memoria del asesor cuando el usuario pida olvidarla o cuando un dato personal haya cambiado.",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID de la nota a olvidar (aparece como [id:...] en tu memoria)." },
+        texto: { type: "string", description: "Texto exacto o parte única de la nota si no tienes el ID." },
+      },
+    },
+  },
+};
+
 const HERRAMIENTA_REGISTRAR_MOVIMIENTO = {
   type: "function" as const,
   function: {
@@ -148,12 +164,19 @@ const HERRAMIENTA_ELIMINAR_MOVIMIENTO = {
 
 const HERRAMIENTAS_ASESOR = [
   HERRAMIENTA_GUARDAR_NOTA,
+  HERRAMIENTA_ELIMINAR_NOTA,
   HERRAMIENTA_REGISTRAR_MOVIMIENTO,
   HERRAMIENTA_CONSULTAR_MOVIMIENTOS,
   HERRAMIENTA_EDITAR_MOVIMIENTO,
   HERRAMIENTA_ELIMINAR_MOVIMIENTO,
   ...HERRAMIENTAS_FINANCIERAS,
 ];
+
+const ESTADOS_TRANSITORIOS_OPENAI = new Set([502, 503, 504, 529]);
+
+async function esperar(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export async function llamarOpenAI(
   mensajes: MensajeOpenAI[],
@@ -162,31 +185,44 @@ export async function llamarOpenAI(
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("El asesor no está configurado todavía (falta OPENAI_API_KEY en el servidor).");
 
-  let response: Response;
-  try {
-    response = await fetch(OPENAI_CHAT_COMPLETIONS_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: MODELO_ASESOR,
-        max_completion_tokens: MAX_TOKENS_RESPUESTA,
-        reasoning_effort: ESFUERZO_RAZONAMIENTO,
-        // En la última iteración permitida se llama SIN herramientas: así el
-        // modelo se ve obligado a cerrar con texto en vez de pedir otra tool
-        // call que ya no se va a ejecutar (eso dejaba la respuesta vacía).
-        ...(conHerramientas ? { tools: HERRAMIENTAS_ASESOR, parallel_tool_calls: false } : {}),
-        messages: mensajes,
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_OPENAI_MS),
-    });
-  } catch (err) {
-    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      throw new Error("El asesor tardó demasiado en responder. Intenta de nuevo.");
+  const payload = JSON.stringify({
+    model: MODELO_ASESOR,
+    max_completion_tokens: MAX_TOKENS_RESPUESTA,
+    reasoning_effort: ESFUERZO_RAZONAMIENTO,
+    // En la última iteración permitida se llama SIN herramientas: así el
+    // modelo se ve obligado a cerrar con texto en vez de pedir otra tool
+    // call que ya no se va a ejecutar (eso dejaba la respuesta vacía).
+    ...(conHerramientas ? { tools: HERRAMIENTAS_ASESOR, parallel_tool_calls: false } : {}),
+    messages: mensajes,
+  });
+
+  let response: Response | null = null;
+  for (let intento = 0; intento < 2; intento++) {
+    try {
+      response = await fetch(OPENAI_CHAT_COMPLETIONS_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: payload,
+        signal: AbortSignal.timeout(TIMEOUT_OPENAI_MS),
+      });
+    } catch (err) {
+      if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+        throw new Error("El asesor tardó demasiado en responder. Intenta de nuevo.");
+      }
+      throw new Error(`No se pudo conectar con el asesor: ${textoDeError(err, "error de red")}`);
     }
-    throw new Error(`No se pudo conectar con el asesor: ${textoDeError(err, "error de red")}`);
+
+    if (response.ok || !ESTADOS_TRANSITORIOS_OPENAI.has(response.status) || intento === 1) {
+      break;
+    }
+    await esperar(800);
+  }
+
+  if (!response) {
+    throw new Error("No se pudo conectar con el asesor.");
   }
 
   if (!response.ok) {

@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Outfit } from "next/font/google";
 import { RegisterServiceWorker } from "@/components/register-service-worker";
-import { PreferencesProvider } from "@/components/ui/preferences-context";
+import { AplicarPreferencias } from "@/components/ui/preferences";
 import "./globals.css";
 
 const outfit = Outfit({
@@ -56,9 +56,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body className="bg-[#f4f6f0] text-[#1c3028] antialiased selection:bg-[#b9d8c0] font-sans">
         <RegisterServiceWorker />
-        <PreferencesProvider>
-          <div className="min-h-dvh w-full">{children}</div>
-        </PreferencesProvider>
+        <AplicarPreferencias />
+        <div className="min-h-dvh w-full">{children}</div>
       </body>
     </html>
   );

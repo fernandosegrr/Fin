@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { obtenerDatosDashboard, type BalanceMensual } from "@/app/dashboard/actions";
+import { crearTransaccion, obtenerDatosDashboard, type BalanceMensual, type NuevaTransaccion } from "@/app/dashboard/actions";
+import { hoyISOEnMexico } from "@/lib/dates";
+import { filaProvisional, sePuedeAdelantar, sumarAPresupuestos, sumarMovimiento, type FilaProvisional } from "@/lib/finance/optimistic";
 import type {
   Categoria,
   Cliente,
@@ -24,6 +26,12 @@ export interface DashboardInitialData {
 type DatosDashboard = Awaited<ReturnType<typeof obtenerDatosDashboard>>;
 
 const claveMes = (anio: number, mes: number) => `${anio}-${mes}`;
+
+/** Guarda un gasto o ingreso y lo enseña desde ya; si el servidor lo rechaza, lo retira y lanza el error. */
+export type RegistrarMovimiento = (
+  nuevo: NuevaTransaccion & { clave_solicitud: string },
+  relacionados: { categoria: Categoria; cliente?: Cliente | null },
+) => Promise<{ id: string }>;
 
 export type DashboardToast = { texto: string; tipo?: "success" | "error" | "info"; accion?: AccionToast };
 
@@ -54,6 +62,12 @@ export function useDashboardData(initial: DashboardInitialData) {
   mesVistaRef.current = { anio, mes };
   balanceCargadoRef.current = balance;
 
+  // Movimientos que ya se enseñan pero aún no vienen en los datos del servidor.
+  const [enCurso, setEnCurso] = useState<FilaProvisional[]>([]);
+  const enCursoRef = useRef(enCurso);
+  enCursoRef.current = enCurso;
+  const guardando = enCurso.some(f => f.pendiente);
+
   const mostrarToast = useCallback((mensaje: DashboardToast) => {
     setToast({ id: String(Date.now()), texto: mensaje.texto, tipo: mensaje.tipo ?? "success", accion: mensaje.accion });
   }, []);
@@ -66,8 +80,15 @@ export function useDashboardData(initial: DashboardInitialData) {
     }
   }, []);
 
-  const aplicar = useCallback((datos: DatosDashboard) => {
+  /** Pide un mes y anota qué movimientos ya estaban confirmados al pedirlo: esos vendrán incluidos. */
+  const pedir = useCallback(async (anio: number, mes: number) => {
+    const incluidos = new Set(enCursoRef.current.filter(f => !f.pendiente).map(f => f.clave_solicitud));
+    return { datos: await obtenerDatosDashboard(anio, mes), incluidos };
+  }, []);
+
+  const aplicar = useCallback(({ datos, incluidos }: { datos: DatosDashboard; incluidos: Set<string> }) => {
     const { anio, mes } = datos.balance.actual;
+    if (incluidos.size) setEnCurso(lista => lista.filter(f => !incluidos.has(f.clave_solicitud)));
     mesesVistosRef.current.set(claveMes(anio, mes), { balance: datos.balance, presupuestos: datos.presupuestos });
     setBalance(datos.balance);
     setPresupuestos(datos.presupuestos);
@@ -88,9 +109,9 @@ export function useDashboardData(initial: DashboardInitialData) {
       const { anio: anioActual, mes: mesActual } = mesVistaRef.current;
       startTransition(async () => {
         try {
-          const datos = await obtenerDatosDashboard(anioActual, mesActual);
+          const respuesta = await pedir(anioActual, mesActual);
           if (solicitudIdRef.current !== idSolicitud) return;
-          aplicar(datos);
+          aplicar(respuesta);
         } catch (error) {
           if (solicitudIdRef.current !== idSolicitud) return;
           console.error("Error recargando datos del dashboard:", error);
@@ -101,7 +122,7 @@ export function useDashboardData(initial: DashboardInitialData) {
         }
       });
     }, 300);
-  }, [aplicar, cancelarRecargaPendiente, mostrarToast]);
+  }, [aplicar, cancelarRecargaPendiente, mostrarToast, pedir]);
 
   useEffect(() => cancelarRecargaPendiente, [cancelarRecargaPendiente]);
 
@@ -121,9 +142,9 @@ export function useDashboardData(initial: DashboardInitialData) {
     startTransition(async () => {
       try {
         // Next ejecuta las Server Actions de una en una: pedirlo todo junto ahorra un viaje completo.
-        const datos = await obtenerDatosDashboard(nuevoAnio, nuevoMes);
+        const respuesta = await pedir(nuevoAnio, nuevoMes);
         if (solicitudIdRef.current !== idSolicitud) return;
-        aplicar(datos);
+        aplicar(respuesta);
       } catch (error) {
         if (solicitudIdRef.current !== idSolicitud) return;
         // Si ya se mostraba una copia de ese mes, se queda a la vista y solo se avisa.
@@ -140,12 +161,44 @@ export function useDashboardData(initial: DashboardInitialData) {
         });
       }
     });
-  }, [aplicar, cancelarRecargaPendiente, mostrarToast]);
+  }, [aplicar, cancelarRecargaPendiente, mostrarToast, pedir]);
+
+  const registrarMovimiento = useCallback<RegistrarMovimiento>(async (nuevo, { categoria, cliente }) => {
+    const fecha = nuevo.fecha ?? hoyISOEnMexico();
+    const naturaleza = nuevo.naturaleza ?? categoria.naturaleza ?? categoria.tipo;
+    if (!sePuedeAdelantar(naturaleza)) return crearTransaccion(nuevo);
+    const clave = nuevo.clave_solicitud;
+    const fila = filaProvisional({ ...nuevo, fecha }, categoria, cliente);
+    setEnCurso(lista => [...lista.filter(f => f.clave_solicitud !== clave), fila]);
+    try {
+      const creada = await crearTransaccion({ ...nuevo, fecha });
+      setEnCurso(lista => lista.map(f => (f.clave_solicitud === clave ? { ...f, id: creada.id, pendiente: false } : f)));
+      return creada;
+    } catch (error) {
+      setEnCurso(lista => lista.filter(f => f.clave_solicitud !== clave));
+      throw error;
+    }
+  }, []);
+
+  // El diálogo ya se cerró: sin este aviso, cerrar la pestaña en ese instante podría perder el movimiento.
+  useEffect(() => {
+    if (!guardando) return;
+    const avisar = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", avisar);
+    return () => window.removeEventListener("beforeunload", avisar);
+  }, [guardando]);
+
+  const vista = useMemo(() => {
+    const actual = enCurso.reduce(sumarMovimiento, balance.actual);
+    if (actual === balance.actual) return { balance, presupuestos };
+    const agregados = enCurso.filter(f => actual.transacciones.includes(f));
+    return { balance: { ...balance, actual }, presupuestos: agregados.reduce(sumarAPresupuestos, presupuestos) };
+  }, [balance, enCurso, presupuestos]);
 
   // Separado del aviso y del mes elegido: así mostrar un mensaje no vuelve a dibujar todo el tablero.
   const datos = useMemo(
-    () => ({ categorias, balance, presupuestos, gastosRecurrentes, clientes, meta, isPending, recargarDatos }),
-    [categorias, balance, presupuestos, gastosRecurrentes, clientes, meta, isPending, recargarDatos],
+    () => ({ categorias, ...vista, gastosRecurrentes, clientes, meta, isPending, recargarDatos, registrarMovimiento }),
+    [categorias, vista, gastosRecurrentes, clientes, meta, isPending, recargarDatos, registrarMovimiento],
   );
 
   return {

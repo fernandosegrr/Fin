@@ -7,6 +7,7 @@ import { MonthSelector } from "@/components/month-selector";
 import { ToastNotification } from "@/components/toast-notification";
 import { BottomNavigationBar, type TabId } from "@/components/bottom-navigation-bar";
 import { crearTransaccion, eliminarTransaccion } from "@/app/dashboard/actions";
+import { hoyISOEnMexico } from "@/lib/dates";
 import { formatearMonto } from "@/lib/format";
 import type { MetodoPago } from "@/lib/types";
 import { useDashboardData, type DashboardInitialData } from "./dashboard/use-dashboard-data";
@@ -14,8 +15,14 @@ import { useDashboardRealtime } from "./dashboard/use-dashboard-realtime";
 import { DashboardContent, type PlanSubTab } from "./dashboard/dashboard-content";
 import { AccountTransactionForm, CategoryManagerModal, HistorialModal, precargarDiferidos } from "./dashboard/diferidos";
 import { HeaderTools } from "./dashboard/header-tools";
+import { useGuardarUltimoVisto } from "./dashboard/ultimo-visto";
 import type { ValoresInicialesMovimiento } from "./finance/transaction-form";
 import type { FiltrosLibro } from "@/lib/dashboard/ledger";
+
+/** Un formulario que está guardando sigue en la página, oculto: no cuenta como abierto. */
+function hayDialogoVisible(): boolean {
+  return Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).some(d => d.getClientRects().length > 0);
+}
 
 export function DashboardContainer({
   initialBalance,
@@ -32,8 +39,10 @@ export function DashboardContainer({
   const [asesorVisitado, setAsesorVisitado] = useState(false);
   const [historialAbierto, setHistorialAbierto] = useState(false);
   const [categoriasAbiertas, setCategoriasAbiertas] = useState(false);
-  const [capturaAbierta, setCapturaAbierta] = useState(false);
-  const [valoresCaptura, setValoresCaptura] = useState<ValoresInicialesMovimiento | undefined>(undefined);
+  // Puede haber más de uno: al guardar, el formulario se oculta hasta que el servidor confirma,
+  // para volver con lo escrito si algo falla, y mientras tanto se puede abrir otro.
+  const [formularios, setFormularios] = useState<{ id: number; valores?: ValoresInicialesMovimiento; guardando?: boolean }[]>([]);
+  const siguienteFormularioRef = useRef(0);
   const [filtrosHistorial, setFiltrosHistorial] = useState<FiltrosLibro>({});
   const toastSyncMostradoRef = useRef(false);
 
@@ -102,6 +111,13 @@ export function DashboardContainer({
     }
   }, [mostrarToast, recargarDatos]);
 
+  const mesVisible = `${balance.actual.anio}-${String(balance.actual.mes).padStart(2, "0")}`;
+  useGuardarUltimoVisto(
+    datos,
+    mesVisible,
+    tabActiva === "inicio" && !isPending && Boolean(balance.actual.finanzas) && mesVisible === hoyISOEnMexico().slice(0, 7) && !balance.actual.transacciones.some(t => "pendiente" in t && t.pendiente),
+  );
+
   const section = sections.find((item) => item.id === tabActiva)!;
 
   // Referencias estables: abrir un diálogo o mostrar un aviso no vuelve a dibujar el tablero.
@@ -116,9 +132,12 @@ export function DashboardContainer({
   }, []);
 
   const abrirFormularioNuevo = useCallback((valores?: ValoresInicialesMovimiento) => {
-    setValoresCaptura(valores);
-    setCapturaAbierta(true);
+    const id = ++siguienteFormularioRef.current;
+    setFormularios(lista => (lista.some(f => !f.guardando) ? lista : [...lista, { id, valores }]));
   }, []);
+  // Solo se ve uno: el que falló con otro abierto espera a que ese se cierre, para no taparlo ni perderse con Escape.
+  const formularioVisible = formularios.filter(f => !f.guardando).at(-1)?.id;
+  const marcarFormulario = (id: number, guardando: boolean) => setFormularios(lista => lista.map(f => (f.id === id ? { ...f, guardando } : f)));
 
   const puedeCapturar = Boolean(balance.actual.finanzas);
 
@@ -128,14 +147,13 @@ export function DashboardContainer({
     function alPulsar(e: KeyboardEvent) {
       if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       const destino = e.target as HTMLElement | null;
-      if (destino?.closest("input, textarea, select, [contenteditable='true']") || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (destino?.closest("input, textarea, select, [contenteditable='true']") || hayDialogoVisible()) return;
       e.preventDefault();
-      setValoresCaptura(undefined);
-      setCapturaAbierta(true);
+      abrirFormularioNuevo();
     }
     document.addEventListener("keydown", alPulsar);
     return () => document.removeEventListener("keydown", alPulsar);
-  }, [puedeCapturar]);
+  }, [abrirFormularioNuevo, puedeCapturar]);
 
   return (
     <main className={`dashboard-shell${tabActiva === "asesor" ? " dashboard-shell--advisor" : tabActiva === "inicio" ? " dashboard-shell--home" : ""}`}>
@@ -218,19 +236,27 @@ export function DashboardContainer({
         onCambio={recargarDatos}
       />}
 
-      {capturaAbierta && balance.actual.finanzas && (
+      {balance.actual.finanzas && formularios.map(({ id, valores }) => (
         <AccountTransactionForm
+          key={id}
           categorias={datos.categorias}
           clientes={datos.clientes}
-          cuentas={balance.actual.finanzas.cuentas}
-          valoresIniciales={valoresCaptura}
-          onCerrar={() => {
-            setCapturaAbierta(false);
-            setValoresCaptura(undefined);
-          }}
+          cuentas={balance.actual.finanzas!.cuentas}
+          valoresIniciales={valores}
+          onCerrar={() => setFormularios(lista => lista.filter(f => f.id !== id))}
           onGuardado={recargarDatos}
+          oculto={id !== formularioVisible}
+          onRegistrar={async (...movimiento) => {
+            marcarFormulario(id, true);
+            try { return await datos.registrarMovimiento(...movimiento); }
+            catch (error) {
+              marcarFormulario(id, false);
+              if (hayDialogoVisible()) mostrarToast({ texto: "El movimiento anterior no se guardó. Al cerrar este formulario podrás reintentarlo.", tipo: "error" });
+              throw error;
+            }
+          }}
         />
-      )}
+      ))}
 
       <BottomNavigationBar
         tabActiva={tabActiva}

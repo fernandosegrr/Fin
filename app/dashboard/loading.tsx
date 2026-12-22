@@ -1,6 +1,14 @@
+import { hoyISOEnMexico } from "@/lib/dates";
+import { guionMostrar } from "@/lib/last-seen";
+
 export default function CargandoDashboard() {
   return (
-    <main className="min-h-dvh bg-[#F4F6F0] px-4 sm:px-8 pt-6 max-w-7xl mx-auto">
+    <>
+    {/* Lo último que se vio en este dispositivo, si lo hay; si no, el esqueleto de abajo. */}
+    <div id="ultimo-visto" inert aria-hidden="true" suppressHydrationWarning dangerouslySetInnerHTML={{ __html: "" }} />
+    <p id="ultimo-visto-aviso" role="status" suppressHydrationWarning />
+    <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: guionMostrar(hoyISOEnMexico().slice(0, 7)) }} />
+    <main className="carga-esqueleto min-h-dvh bg-[#F4F6F0] px-4 sm:px-8 pt-6 max-w-7xl mx-auto">
       <div className="animate-pulse space-y-6">
         {/* Header skeleton */}
         <div className="flex items-center justify-between pb-4 border-b border-[#DCE4DB]">
@@ -31,5 +39,6 @@ export default function CargandoDashboard() {
         <div className="h-64 rounded-3xl bg-white border border-[#DCE4DB]" />
       </div>
     </main>
+    </>
   );
 }

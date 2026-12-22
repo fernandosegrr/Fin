@@ -4,6 +4,11 @@
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // La base de datos está en Oregón (AWS us-west-2): ejecutar ahí evita cruzar el país en cada consulta.
+  // El modo "smart" no sirve aquí: necesita tráfico constante desde varios lugares para decidir.
+  "placement": {
+    "region": "aws:us-west-2"
+  },
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"

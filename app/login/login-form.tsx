@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AuthForm } from "./auth-form";
 import { Wallet, PieChart, Target } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
+import { OlvidarUltimoVisto } from "@/components/dashboard/ultimo-visto";
 
 const beneficios = [
   { icon: Wallet, label: "Cuentas claras" },
@@ -16,6 +17,7 @@ export function LoginForm() {
 
   return (
     <div className="login-layout flex min-h-dvh items-center justify-center bg-[#F4F6F0] p-4 sm:p-8">
+      <OlvidarUltimoVisto />
       <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-stretch gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <section className="hidden min-h-[610px] flex-col rounded-[28px] bg-[#1E4635] p-10 text-white lg:flex xl:p-12">
           <div><BrandLogo variant="full" tone="light" /></div>

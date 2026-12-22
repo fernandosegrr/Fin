@@ -47,7 +47,7 @@ export const DashboardContent = memo(function DashboardContent({
   onVerDetalle,
   onAbrirFormularioCon,
 }: Props) {
-  const { categorias, balance, presupuestos, gastosRecurrentes, clientes, meta, isPending, recargarDatos } = data;
+  const { categorias, balance, presupuestos, gastosRecurrentes, clientes, meta, isPending, recargarDatos, registrarMovimiento } = data;
   const mesISO = primerDiaDelMes(balance.actual.anio, balance.actual.mes);
   const rango = rangoDelMes(balance.actual.anio, balance.actual.mes);
   const ultimoDia = new Date(`${rango.finExclusivo}T12:00:00Z`);
@@ -97,6 +97,7 @@ export const DashboardContent = memo(function DashboardContent({
               transacciones={balance.actual.transacciones}
               onAbrirFormulario={onAbrirFormularioCon}
               onGuardado={recargarDatos}
+              onRegistrar={registrarMovimiento}
             />
           )}
 

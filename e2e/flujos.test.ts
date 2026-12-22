@@ -68,22 +68,26 @@ const totalesPantalla = async (p: Page) => {
 };
 const disponible = async (p: Page) => aNumero(await p.locator(".money-amount").innerText());
 const dialogo = (p: Page) => p.locator('[role="dialog"]');
+/** El que se ve: mientras otro se guarda, sigue en la página pero oculto. */
+const abierto = (p: Page) => p.locator('[role="dialog"]:visible').last();
 const aviso = (p: Page) => p.locator(".toast-text");
+/** Al guardar, el formulario se oculta y la pantalla se adelanta; desaparece cuando el servidor confirma. */
+const confirmado = (p: Page) => hasta(() => dialogo(p).count(), 0, "guardado confirmado");
 /** Una fila de la lista del mes; los atajos de "Registra en 1 toque" también llevan nombre e importe. */
 const fila = (p: Page, texto: string): Locator => p.locator("#movimientos button", { hasText: texto });
 
 async function abrirFormulario(p: Page) {
   await p.keyboard.press("n");
-  await dialogo(p).waitFor();
+  await abierto(p).waitFor();
 }
 async function llenar(p: Page, d: { monto: string; categoria?: string; concepto?: string; fecha?: string }) {
-  if (d.concepto !== undefined) await p.getByLabel(/En qué fue/).fill(d.concepto);
-  await p.getByLabel(/Monto MXN/).fill(d.monto);
-  if (d.categoria) await p.locator("#movimiento-categoria-v2").selectOption({ label: await opcion(p, d.categoria) });
-  if (d.fecha) await dialogo(p).locator('input[type="date"]').fill(d.fecha);
+  if (d.concepto !== undefined) await abierto(p).getByLabel(/En qué fue/).fill(d.concepto);
+  await abierto(p).getByLabel(/Monto MXN/).fill(d.monto);
+  if (d.categoria) await abierto(p).locator('select[id^="movimiento-categoria"]').selectOption({ label: await opcion(p, d.categoria) });
+  if (d.fecha) await abierto(p).locator('input[type="date"]').fill(d.fecha);
 }
 async function opcion(p: Page, nombre: string) {
-  const etiquetas = await p.locator("#movimiento-categoria-v2 option").allInnerTexts();
+  const etiquetas = await abierto(p).locator('select[id^="movimiento-categoria"] option').allInnerTexts();
   const etiqueta = etiquetas.find(t => t.trim().startsWith(nombre));
   assert.ok(etiqueta, `No aparece la categoría ${nombre}: ${etiquetas.join(" | ")}`);
   return etiqueta;
@@ -137,8 +141,9 @@ describe("flujos en paralelo", { concurrency: true }, () => {
       await p.getByRole("button", { name: "Guardar ingreso" }).click();
       const esperado = { ingresos: centavos(inicial.ingresos + 0.1), gastos: centavos(inicial.gastos + 1234.56) };
       await hasta(() => totalesPantalla(p), esperado, "ingreso en totales");
+      await confirmado(p);
       await p.reload();
-      await p.locator(".money-month-totals").waitFor();
+      await p.locator("#contenido").waitFor();
       assert.deepEqual(await totalesPantalla(p), esperado);
       assert.deepEqual(await totalesSQL(USUARIO), esperado);
     });
@@ -374,6 +379,29 @@ describe("flujos en paralelo", { concurrency: true }, () => {
     await p.context().close();
   });
 
+  test("el modo oscuro y el de ocultar montos se activan, se recuerdan y se quitan", async () => {
+    const p = await entrar(navegador, {}, USUARIO_CONSULTA);
+    const errores = vigilarErrores(p);
+    const clases = () => p.evaluate(() => ["dark", "privacy-mode"].filter(c => document.documentElement.classList.contains(c)));
+    await p.getByRole("button", { name: "Cambiar a modo oscuro" }).click();
+    await p.getByRole("button", { name: "Ocultar montos" }).click();
+    await p.getByRole("button", { name: "Mostrar montos" }).waitFor();
+    assert.deepEqual(await clases(), ["dark", "privacy-mode"]);
+    await p.reload();
+    await p.getByRole("button", { name: "Cambiar a modo claro" }).waitFor();
+    assert.deepEqual(await clases(), ["dark", "privacy-mode"], "se recuerdan al volver");
+    assert.equal(await p.locator('meta[name="theme-color"]').getAttribute("content"), "#0d1512");
+    await p.getByRole("button", { name: "Cambiar a modo claro" }).click();
+    await p.getByRole("button", { name: "Mostrar montos" }).click();
+    await p.getByRole("button", { name: "Ocultar montos" }).waitFor();
+    assert.deepEqual(await clases(), []);
+    await p.reload();
+    await p.getByRole("button", { name: "Cambiar a modo oscuro" }).waitFor();
+    assert.deepEqual(await clases(), []);
+    assert.deepEqual(errores, [], "errores en consola");
+    await p.context().close();
+  });
+
   test("móvil y modo oscuro: sin desbordes y con botones alcanzables", async () => {
     await Promise.all([[360, "light"], [390, "dark"], [768, "light"]].map(async ([ancho, tema]) => {
       const p = await entrar(navegador, { viewport: { width: Number(ancho), height: 844 }, isMobile: Number(ancho) < 700, hasTouch: true }, USUARIO_CONSULTA);
@@ -414,9 +442,10 @@ describe("flujos en paralelo", { concurrency: true }, () => {
     await p.getByLabel(/Monto MXN/).fill("350");
     await p.getByRole("button", { name: "Usar categorías básicas" }).click();
     await dialogo(p).getByText("Sugerida").waitFor();
-    assert.match(await p.locator("#movimiento-categoria-v2 option:checked").innerText(), /Transporte/);
+    assert.match(await p.locator('select[id^="movimiento-categoria"] option:checked').innerText(), /Transporte/);
     await p.getByRole("button", { name: "Guardar gasto" }).click();
     await hasta(() => totalesPantalla(p), { ingresos: 0, gastos: 350 }, "primer gasto");
+    await confirmado(p);
     assert.deepEqual(await totalesSQL(USUARIO_VACIO), { ingresos: 0, gastos: 350 });
     await p.getByText("Vas en contra").waitFor();
     assert.deepEqual(errores, []);
@@ -465,7 +494,8 @@ test("la app pide y descarga solo lo necesario", async t => {
     local.peticiones();
     await p.getByRole("button", { name: "Guardar gasto" }).click();
     await hasta(async () => (await totalesPantalla(p)).gastos, centavos(actual.gastos + 10), "gasto en totales");
-    await p.waitForTimeout(600);
+    await confirmado(p);
+    await p.waitForTimeout(1000);
     const consultas = local.peticiones().filter(r => !r.includes("/realtime/"));
     // Cuenta, categoría y alta; después, las ocho lecturas de la recarga.
     assert.equal(consultas.length, 11, consultas.join("\n"));
@@ -511,24 +541,71 @@ test("un fallo o una conexión lenta no duplican ni pierden lo escrito", async t
     const alerta = dialogo(p).getByRole("alert");
     await alerta.waitFor();
     assert.doesNotMatch(await alerta.innerText(), /Server Components|digest|simulado|undefined/);
+    // Lo que se había adelantado en pantalla se retira: nunca queda un gasto que no existe.
+    assert.deepEqual(await totalesPantalla(p), antes);
+    assert.equal(await fila(p, "Con falla").count(), 0);
     assert.equal(await p.getByLabel(/Monto MXN/).inputValue(), "50");
     assert.equal(await cuantos("Con falla"), 0);
     await p.getByRole("button", { name: "Guardar gasto" }).click();
     await hasta(async () => (await totalesPantalla(p)).gastos, centavos(antes.gastos + 50), "reintento");
+    await confirmado(p);
     assert.equal(await cuantos("Con falla"), 1);
   });
 
-  await t.test("con red lenta el botón se bloquea y se guarda una vez", async () => {
+  await t.test("con red lenta el gasto se ve al instante, se marca «Guardando…» y se guarda una vez", async () => {
+    const saldo = await disponible(p);
     await abrirFormulario(p);
     await llenar(p, { monto: "25", categoria: "Comida", concepto: "Con lentitud" });
-    local.latencia(400);
-    const boton = dialogo(p).locator('button[type="submit"]');
-    await boton.click();
-    assert.equal(await boton.isDisabled(), true);
-    await dialogo(p).waitFor({ state: "detached" });
+    local.latencia(1500);
+    await dialogo(p).locator('button[type="submit"]').dblclick();
+    await dialogo(p).waitFor({ state: "hidden", timeout: 1000 });
+    assert.deepEqual(await totalesPantalla(p), { ingresos: antes.ingresos, gastos: centavos(antes.gastos + 75) });
+    assert.equal(await disponible(p), centavos(saldo - 25));
+    assert.match(await fila(p, "Con lentitud").innerText(), /Guardando…/);
+    assert.equal(await fila(p, "Con lentitud").isDisabled(), true, "no se edita hasta que exista");
+    assert.equal(await cuantos("Con lentitud"), 0, "todavía no había llegado a la base");
+    assert.equal(await aviso(p).filter({ hasText: "$25.00 registrado" }).count(), 0, "no se anuncia antes de confirmarse");
+
+    // Mientras se guarda se puede registrar otro: ambos cuentan una sola vez.
+    await abrirFormulario(p);
+    await abierto(p).getByText("Categoría", { exact: true }).click();
+    assert.equal(await abierto(p).evaluate(d => d.contains(document.activeElement)), true, "la etiqueta enfoca su propio campo");
+    await llenar(p, { monto: "5", categoria: "Comida", concepto: "Segundo seguido" });
+    await abierto(p).locator('button[type="submit"]').click();
+    await hasta(async () => (await totalesPantalla(p)).gastos, centavos(antes.gastos + 80), "los dos adelantados");
     local.sinFallas();
-    await hasta(async () => (await totalesPantalla(p)).gastos, centavos(antes.gastos + 75), "guardado lento");
-    assert.equal(await cuantos("Con lentitud"), 1);
+    await hasta(() => dialogo(p).count(), 0, "los dos confirmados");
+    // Durante la recarga real, la cifra no parpadea ni se duplica.
+    for (let i = 0; i < 15; i += 1) { assert.equal((await totalesPantalla(p)).gastos, centavos(antes.gastos + 80)); await p.waitForTimeout(100); }
+    assert.deepEqual([await cuantos("Con lentitud"), await cuantos("Segundo seguido")], [1, 1]);
+    assert.deepEqual(await totalesPantalla(p), await totalesSQL(USUARIO));
+    assert.equal(await fila(p, "Con lentitud").isDisabled(), false);
+  });
+
+  await t.test("si el primero falla mientras se escribe otro, ninguno se pierde", async () => {
+    const previo = await totalesPantalla(p);
+    await abrirFormulario(p);
+    await llenar(p, { monto: "31", categoria: "Comida", concepto: "Primero que falla" });
+    local.latencia(1200);
+    local.fallar({ coincide: "/transacciones", veces: 1 });
+    await abierto(p).locator('button[type="submit"]').click();
+    await dialogo(p).waitFor({ state: "hidden" });
+    await abrirFormulario(p);
+    await llenar(p, { monto: "9", categoria: "Comida", concepto: "Segundo intacto" });
+    await aviso(p).filter({ hasText: "El movimiento anterior no se guardó" }).waitFor();
+    local.sinFallas();
+    assert.equal(await p.locator('[role="dialog"]:visible').count(), 1, "solo se ve uno");
+    assert.equal(await abierto(p).getByLabel(/En qué fue/).inputValue(), "Segundo intacto", "el que se escribía sigue delante");
+    await abierto(p).locator('button[type="submit"]').click();
+    await hasta(() => dialogo(p).count(), 1, "queda el que falló");
+    assert.equal(await abierto(p).getByLabel(/En qué fue/).inputValue(), "Primero que falla");
+    await abierto(p).getByRole("alert").waitFor();
+    assert.equal(await cuantos("Primero que falla"), 0);
+    await abierto(p).locator('button[type="submit"]').click();
+    await confirmado(p);
+    await hasta(async () => (await totalesPantalla(p)).gastos, centavos(previo.gastos + 40), "ambos guardados");
+    assert.deepEqual([await cuantos("Primero que falla"), await cuantos("Segundo intacto")], [1, 1]);
+    assert.deepEqual(await totalesPantalla(p), await totalesSQL(USUARIO));
   });
 
   await t.test("sin conexión se avisa en español", async () => {
@@ -540,6 +617,94 @@ test("un fallo o una conexión lenta no duplican ni pierden lo escrito", async t
     await p.context().setOffline(false);
     assert.equal(await cuantos("Sin red"), 0);
   });
+  await p.context().close();
+});
+
+test("al abrir se ve lo último de este dispositivo hasta que llegan los datos", async t => {
+  const p = await entrar(navegador, { viewport: { width: 390, height: 844 } }, USUARIO_CONSULTA);
+  const errores = vigilarErrores(p);
+  const CLAVE = "finanzas:ultimo-visto-v1";
+  const copia = () => p.evaluate(k => localStorage.getItem(k), CLAVE);
+  const actual = await totalesSQL(USUARIO_CONSULTA);
+  await hasta(async () => Boolean(await copia()), true, "copia guardada");
+  const enCopia = p.locator("#ultimo-visto .money-month-totals dd");
+
+  await t.test("la copia aparece antes que el servidor, no se puede tocar y luego se sustituye", async () => {
+    local.latencia(2000);
+    await p.goto(`${URL_APP}/dashboard`, { waitUntil: "commit" });
+    await enCopia.first().waitFor({ timeout: 1500 });
+    assert.equal(await p.locator("#contenido").count(), 0, "el servidor aún no respondía");
+    assert.deepEqual((await enCopia.allInnerTexts()).map(aNumero), [actual.ingresos, actual.gastos]);
+    await p.getByText(/Actualizando · visto el /).waitFor();
+    assert.equal(await p.locator("#ultimo-visto").evaluate(e => (e as HTMLElement).inert), true);
+    assert.equal(await p.locator(".carga-esqueleto").isVisible(), false);
+    await foto(p, "ultimo-visto");
+    // Entretanto cambia un dato en otro dispositivo: debe quedar el real, no la copia.
+    await local.db.query("update transacciones set monto = monto + 1 where id = (select id from transacciones where user_id = $1 and naturaleza = 'egreso' and eliminado_en is null and fecha >= $2 order by id limit 1)", [USUARIO_CONSULTA.id, iso(hoy.anio, hoy.mes, 1)]);
+    local.sinFallas();
+    await p.goto(`${URL_APP}/dashboard`);
+    await p.locator("#contenido").waitFor();
+    await hasta(() => p.locator("#ultimo-visto").count(), 0, "copia retirada");
+    assert.deepEqual(await totalesPantalla(p), { ingresos: actual.ingresos, gastos: centavos(actual.gastos + 1) });
+  });
+
+  await t.test("en modo oscuro y privado también se mantiene hasta que llegan los datos, con las cifras ocultas", async () => {
+    await p.evaluate(() => { localStorage.setItem("finanzas:theme", "dark"); localStorage.setItem("finanzas:privacidad", "1"); });
+    for (let i = 0; i < 3; i += 1) {
+      local.latencia(1500);
+      await p.goto(`${URL_APP}/dashboard`, { waitUntil: "commit" });
+      await enCopia.first().waitFor({ timeout: 1200 });
+      const vistos = await p.evaluate(async () => {
+        const estados = new Set<string>();
+        while (!document.querySelector("#contenido")?.getClientRects().length) {
+          estados.add(document.querySelector("#ultimo-visto .money-month-totals")?.getClientRects().length ? "copia" : "esqueleto");
+          await new Promise(requestAnimationFrame);
+        }
+        return [...estados];
+      });
+      assert.deepEqual(vistos, ["copia"], "la copia no se retira antes de tiempo");
+      local.sinFallas();
+    }
+    local.latencia(1200);
+    await p.goto(`${URL_APP}/dashboard`, { waitUntil: "commit" });
+    await enCopia.first().waitFor();
+    const filtro = (e: Element) => getComputedStyle(e).filter + getComputedStyle(e).color;
+    const oculto = await p.locator("#ultimo-visto .money-value").first().evaluate(filtro);
+    await foto(p, "ultimo-visto-oscuro-privado");
+    local.sinFallas();
+    await p.locator("#contenido").waitFor();
+    assert.equal(oculto, await p.locator("#contenido .money-value").first().evaluate(filtro), "se oculta igual que la pantalla real");
+    assert.match(oculto, /blur|rgba?\(0, 0, 0, 0\)/);
+    await p.evaluate(() => { localStorage.setItem("finanzas:theme", "light"); localStorage.setItem("finanzas:privacidad", "0"); });
+    await p.reload();
+    await p.locator("#contenido").waitFor();
+  });
+
+  await t.test("no se usa si es de otro mes o de otra versión de la app", async () => {
+    await hasta(async () => (await copia())?.includes(`"mes":"${iso(hoy.anio, hoy.mes, 1).slice(0, 7)}"`), true, "copia del mes");
+    for (const cambio of [{ mes: "2020-01" }, { estilos: "/otra.css" }]) {
+      await p.evaluate(([k, c]) => localStorage.setItem(k as string, JSON.stringify({ ...JSON.parse(localStorage.getItem(k as string)!), ...(c as object) })), [CLAVE, cambio] as const);
+      local.latencia(1200);
+      await p.goto(`${URL_APP}/dashboard`, { waitUntil: "commit" });
+      await p.locator(".carga-esqueleto").waitFor();
+      assert.equal(await enCopia.count(), 0);
+      local.sinFallas();
+      await p.locator("#contenido").waitFor();
+      await p.waitForTimeout(200);
+      await hasta(async () => !(await copia())?.includes("2020-01") && !(await copia())?.includes("/otra.css"), true, "copia renovada");
+    }
+  });
+
+  await t.test("cerrar sesión la borra, y la pantalla de acceso también", async () => {
+    await p.locator('summary[aria-label="Más opciones"]').click();
+    await p.getByRole("button", { name: "Cerrar sesión" }).click();
+    await p.waitForURL("**/login");
+    assert.equal(await copia(), null);
+    await p.evaluate(k => localStorage.setItem(k, "{}"), CLAVE);
+    await p.goto(`${URL_APP}/login`, { waitUntil: "commit" });
+    await hasta(copia, null, "borrada al llegar al acceso");
+  });
+  assert.deepEqual(errores, [], "errores en consola");
   await p.context().close();
 });
 

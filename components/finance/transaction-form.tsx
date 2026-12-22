@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useId } from "react";
 import { ArrowRightLeft, Check, ChevronDown, Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { actualizarTransaccion, crearCategoria, crearCategoriasBasicas, crearCliente, crearTransaccion, eliminarTransaccion, obtenerDeudasPendientes, restaurarTransaccion } from "@/app/dashboard/actions";
 import { CategoryManagerModal } from "../category-manager-modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import type { DashboardToast } from "@/components/dashboard/use-dashboard-data";
+import type { DashboardToast, RegistrarMovimiento } from "@/components/dashboard/use-dashboard-data";
 import { hoyISOEnMexico, nombreDelMes } from "@/lib/dates";
 import { errorDeMonto, formatearMonto, parsearMonto } from "@/lib/format";
 import { naturalezaDe } from "@/lib/finance/ledger";
 import { sugerirCategoria } from "@/lib/finance/classification";
+import { sePuedeAdelantar } from "@/lib/finance/optimistic";
 import { NATURALEZAS, NOMBRES_NATURALEZA, type CuentaFinanciera, type NaturalezaMovimiento } from "@/lib/finance/types";
 import type { Categoria, Cliente, TransaccionConCategoria } from "@/lib/types";
 import { useEscapeKey } from "@/lib/use-escape-key";
@@ -46,6 +47,9 @@ interface Props {
   valoresIniciales?: ValoresInicialesMovimiento;
   onCerrar: () => void;
   onGuardado?: (aviso?: DashboardToast) => void;
+  /** Con él, un gasto o ingreso nuevo se ve al instante y el formulario solo vuelve si no se pudo guardar. */
+  onRegistrar?: RegistrarMovimiento;
+  oculto?: boolean;
 }
 
 export function AccountTransactionForm({
@@ -56,6 +60,8 @@ export function AccountTransactionForm({
   valoresIniciales,
   onCerrar,
   onGuardado,
+  onRegistrar,
+  oculto = false,
 }: Props) {
   const cuentasActivas = useMemo(() => cuentas.filter(c => !c.archivada), [cuentas]);
   const cuentaPrincipalDefault = useMemo(
@@ -101,6 +107,11 @@ export function AccountTransactionForm({
   const [soloNeto, setSoloNeto] = useState(t?.interes_bruto == null);
   const [bruto, setBruto] = useState(t?.interes_bruto == null ? "" : String(t.interes_bruto));
   const [impuesto, setImpuesto] = useState(t?.impuesto_retenido == null ? "" : String(t.impuesto_retenido));
+  // Mientras uno se guarda oculto puede haber otro abierto: cada formulario necesita sus propios identificadores.
+  const idBase = useId();
+  const idTitulo = `movimiento-titulo-${idBase}`;
+  const idCategoriaCampo = `movimiento-categoria-${idBase}`;
+  const idAvisoFecha = `movimiento-aviso-fecha-${idBase}`;
   const [guardando, setGuardando] = useState(false);
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +120,9 @@ export function AccountTransactionForm({
 
   const manual = useRef(Boolean(t || valoresIniciales?.categoriaId));
   const solicitud = useRef({ payload: "", id: crypto.randomUUID() });
+  const alerta = useRef<HTMLParagraphElement>(null);
+  // Al volver tras un fallo, el diálogo reaparece desde arriba y el motivo está al final.
+  useEffect(() => { if (error) alerta.current?.scrollIntoView({ block: "nearest" }); }, [error, oculto]);
 
   useEffect(() => {
     if (naturaleza !== "pago_deuda") return;
@@ -148,7 +162,7 @@ export function AccountTransactionForm({
     return primeras;
   }, [opciones, naturaleza, categoriaId]);
 
-  useEscapeKey(!categoriasAbiertas && !confirmarEliminar && !guardando, onCerrar);
+  useEscapeKey(!categoriasAbiertas && !confirmarEliminar && !guardando && !oculto, onCerrar);
 
   function cambiarNaturaleza(nueva: NaturalezaMovimiento) {
     setNaturaleza(nueva);
@@ -234,8 +248,10 @@ export function AccountTransactionForm({
       }
       if (!idCategoria) throw new Error("Selecciona una categoría o escribe un concepto con una regla conocida.");
       let cli = naturaleza === "ingreso" ? clienteId || null : null;
+      let clienteElegido = clientes.find(c => c.id === cli) ?? null;
       if (naturaleza === "ingreso" && !cli && clienteNuevo.trim()) {
-        cli = (await crearCliente(clienteNuevo.trim())).id;
+        clienteElegido = await crearCliente(clienteNuevo.trim());
+        cli = clienteElegido.id;
       }
       const importe =
         conDesglose
@@ -269,7 +285,13 @@ export function AccountTransactionForm({
       if (t) {
         await actualizarTransaccion(t.id, { ...payload, movimiento_relacionado_id: relacionado });
       } else {
-        await crearTransaccion({ ...payload, movimiento_relacionado_id: relacionado, clave_solicitud: solicitud.current.id });
+        const nuevo = { ...payload, movimiento_relacionado_id: relacionado, clave_solicitud: solicitud.current.id };
+        const categoria = todas.find(c => c.id === idCategoria);
+        if (onRegistrar && categoria && sePuedeAdelantar(naturaleza)) {
+          await onRegistrar(nuevo, { categoria, cliente: clienteElegido });
+        } else {
+          await crearTransaccion(nuevo);
+        }
       }
       const mesGuardado = fecha.slice(0, 7) === hoyISOEnMexico().slice(0, 7) ? "" : ` en ${nombreDelMes(Number(fecha.slice(0, 4)), Number(fecha.slice(5, 7)))}`;
       onGuardado?.({ texto: t ? "Cambios guardados." : `${NOMBRE_CORTO[naturaleza] ?? "Movimiento"} de ${formatearMonto(importe)} registrado${mesGuardado}.` });
@@ -329,15 +351,15 @@ export function AccountTransactionForm({
   const campoFecha = (
     <label className="block text-xs font-medium text-[#5E7165]">
       Fecha
-      <input required type="date" min="2000-01-01" max="2100-12-31" value={fecha} onChange={e => setFecha(e.target.value)} aria-describedby={avisoFecha ? "movimiento-aviso-fecha" : undefined} className={campo} />
-      {avisoFecha && <span id="movimiento-aviso-fecha" className="mt-1 block text-[11px] text-[#A66E31]">{avisoFecha}</span>}
+      <input required type="date" min="2000-01-01" max="2100-12-31" value={fecha} onChange={e => setFecha(e.target.value)} aria-describedby={avisoFecha ? idAvisoFecha : undefined} className={campo} />
+      {avisoFecha && <span id={idAvisoFecha} className="mt-1 block text-[11px] text-[#A66E31]">{avisoFecha}</span>}
     </label>
   );
 
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14251D]/45 backdrop-blur-sm sm:p-4"
+        className={`fixed inset-0 z-50 ${oculto ? "hidden" : "flex"} items-end sm:items-center justify-center bg-[#14251D]/45 backdrop-blur-sm sm:p-4`}
         onClick={e => {
           if (e.target === e.currentTarget && !guardando) onCerrar();
         }}
@@ -345,11 +367,11 @@ export function AccountTransactionForm({
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="nuevo-movimiento-titulo"
+          aria-labelledby={idTitulo}
           className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 shadow-2xl border border-[#DCE4DB]"
         >
           <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#DCE4DB]">
-            <h3 className="text-base font-bold text-[#1C3028]" id="nuevo-movimiento-titulo">
+            <h3 className="text-base font-bold text-[#1C3028]" id={idTitulo}>
               {t ? "Editar movimiento" : "Registrar movimiento"}
             </h3>
             <button type="button" disabled={guardando} aria-label="Cerrar" onClick={onCerrar}>
@@ -500,7 +522,7 @@ export function AccountTransactionForm({
             {naturaleza !== "traspaso" && (
               <div className="space-y-2">
                 <div className="flex justify-between items-center">
-                  <label htmlFor="movimiento-categoria-v2" className="text-xs font-medium text-[#5E7165] flex items-center gap-1.5">
+                  <label htmlFor={idCategoriaCampo} className="text-xs font-medium text-[#5E7165] flex items-center gap-1.5">
                     Categoría
                     {sugeridaAuto && categoriaId && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-[#EDF5EF] px-1.5 py-0.5 text-[10px] font-semibold text-[#286F50]">
@@ -550,7 +572,7 @@ export function AccountTransactionForm({
                 )}
 
                 <select
-                  id="movimiento-categoria-v2"
+                  id={idCategoriaCampo}
                   value={categoriaId}
                   required={["ingreso", "egreso"].includes(naturaleza)}
                   onChange={e => seleccionarCategoria(e.target.value)}
@@ -730,7 +752,7 @@ export function AccountTransactionForm({
             </details>
 
             {error && (
-              <p role="alert" className="rounded-xl bg-[#FCF0ED] p-3 text-xs text-[#AA524A]">
+              <p ref={alerta} role="alert" className="rounded-xl bg-[#FCF0ED] p-3 text-xs text-[#AA524A]">
                 {error}
               </p>
             )}

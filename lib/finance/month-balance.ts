@@ -1,0 +1,47 @@
+import { calcularTotalesDetallados } from "@/lib/dashboard/calculations";
+import type { BalanceMensual } from "@/lib/dashboard/balance";
+import { nombreDelMes, rangoDelMes } from "@/lib/dates";
+import { redondearMonto } from "@/lib/format";
+import type { Transferencia } from "@/lib/types";
+import { centavos, naturalezaDe, resumirLibro } from "./ledger";
+import { estimarRendimientosPendientes } from "./returns";
+import { calcularTendenciaYComparativa } from "./trends";
+import type { CuentaFinanciera, FilaFinanciera } from "./types";
+
+/** Todo lo que se muestra de un mes, calculado en memoria a partir del libro hasta su cierre. */
+export function calcularMes(
+  cuentas: CuentaFinanciera[],
+  filas: FilaFinanciera[],
+  transferencias: Transferencia[],
+  anio: number,
+  mes: number,
+  fechaHoy: string,
+): BalanceMensual["actual"] {
+  const rango = rangoDelMes(anio, mes);
+  const finanzas = resumirLibro(cuentas, filas, transferencias, rango.inicio, rango.finExclusivo);
+  const { tendencia6Meses, comparativaMesAnterior } = calcularTendenciaYComparativa(cuentas, filas, transferencias, anio, mes, 6, fechaHoy);
+  finanzas.tendencia6Meses = tendencia6Meses;
+  finanzas.comparativaMesAnterior = comparativaMesAnterior;
+  const ultimoDia = new Date(`${rango.finExclusivo}T12:00:00Z`); ultimoDia.setUTCDate(ultimoDia.getUTCDate() - 1);
+  finanzas.estimacionRendimientos = estimarRendimientosPendientes(cuentas, filas, transferencias, fechaHoy < rango.finExclusivo ? fechaHoy : ultimoDia.toISOString().slice(0, 10));
+  const delMes = filas.filter(t => t.fecha >= rango.inicio);
+  const traspasosDelMes = transferencias.filter(t => t.fecha >= rango.inicio);
+  const totales = calcularTotalesDetallados(delMes);
+  const porMetodo = (metodo: "efectivo" | "tarjeta") => {
+    const seleccion = finanzas.cuentas.filter(c => c.metodo_pago === metodo && !c.excluida_disponible);
+    return { ingresos: totales[metodo].ingresos, egresos: totales[metodo].egresos, neto: redondearMonto(seleccion.reduce((s, c) => s + c.variacion, 0)), saldo: redondearMonto(seleccion.reduce((s, c) => s + c.saldo, 0)) };
+  };
+  const ingresos = redondearMonto(finanzas.ingresosTrabajo + finanzas.apoyos + finanzas.rendimientosNetos);
+  const egresos = redondearMonto(finanzas.consumo - finanzas.reembolsos);
+  const impuestoSeparado = delMes.filter(t => naturalezaDe(t) === "retencion").reduce((s, t) => s + centavos(t.monto), 0) / 100;
+  return {
+    anio, mes, nombreMes: nombreDelMes(anio, mes), ingresos, egresos,
+    balance: redondearMonto(ingresos - egresos - impuestoSeparado),
+    saldoInicial: redondearMonto(finanzas.cuentas.filter(c => !c.excluida_disponible).reduce((s, c) => s + c.saldoInicial, 0)),
+    saldoTotalDisponible: finanzas.disponible, totalesEfectivo: porMetodo("efectivo"), totalesTarjeta: porMetodo("tarjeta"),
+    transferencias: traspasosDelMes, egresosFijos: totales.egresosFijos, egresosVariables: totales.egresosVariables,
+    egresosPorCategoria: totales.egresosPorCategoria, ingresosPorCliente: totales.ingresosPorCliente,
+    recurrentesCobrados: totales.recurrentesCobrados, transacciones: delMes, totalTransaccionesMes: delMes.length,
+    finanzas,
+  };
+}

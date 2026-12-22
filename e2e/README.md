@@ -15,3 +15,4 @@ Variables opcionales: `E2E_CAPTURAS=carpeta` guarda capturas de cada pantalla; `
 - `entorno.ts`: arranque. La salida va a `.next-e2e`, separada del `.next` que se despliega.
 - `flujos.test.ts`: los totales esperados se calculan con SQL, sin pasar por el código de la app.
   También vigila el rendimiento: peso del JavaScript inicial, consultas por guardado y que volver a un mes visto sea inmediato. Si una de esas pruebas falla, algo pesado entró en la carga inicial o una acción volvió a pedir datos de más.
+  Al guardar un gasto o ingreso, la pantalla se adelanta y el formulario queda oculto hasta que el servidor confirma: antes de consultar la base en una prueba, espera a `confirmado(p)`.

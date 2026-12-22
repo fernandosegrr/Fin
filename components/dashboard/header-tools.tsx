@@ -4,8 +4,9 @@ import { useEffect, useRef } from "react";
 import { Ellipsis, Eye, EyeOff, Layers, LogOut, Moon, Search, Sun } from "lucide-react";
 import { ExportButton } from "../export-button";
 import { signOut } from "@/app/dashboard/actions";
+import { olvidarUltimoVisto } from "@/lib/last-seen";
 import type { CuentaFinanciera } from "@/lib/finance/types";
-import { usePreferences } from "@/components/ui/preferences-context";
+import { usePreferences } from "@/components/ui/preferences";
 
 export function HeaderTools({
   anio,
@@ -131,7 +132,7 @@ export function HeaderTools({
           <div className="px-1 py-1">
             <ExportButton anio={anio} mes={mes} nombreMes={nombreMes} cuentas={cuentas} onMensaje={onMensaje} />
           </div>
-          <form action={signOut}>
+          <form action={signOut} onSubmit={olvidarUltimoVisto}>
             <button type="submit" aria-label="Cerrar sesión">
               <LogOut size={17} /> Cerrar sesión
             </button>

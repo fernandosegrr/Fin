@@ -9,9 +9,8 @@ import type { ClienteSupabase } from "@/lib/dashboard/shared";
 import { obtenerCuentas } from "@/lib/dashboard/accounts";
 import { acreditarRendimientosPendientes } from "@/lib/dashboard/returns-sync";
 import { exigirUsuario } from "@/lib/dashboard/shared";
-import { centavos, resumirLibro, naturalezaDe } from "@/lib/finance/ledger";
-import { calcularRendimientosAutomaticosPendientes, estimarRendimientosPendientes } from "@/lib/finance/returns";
-import { calcularTendenciaYComparativa } from "@/lib/finance/trends";
+import { calcularMes } from "@/lib/finance/month-balance";
+import { calcularRendimientosAutomaticosPendientes } from "@/lib/finance/returns";
 import type { CuentaFinanciera, FilaFinanciera } from "@/lib/finance/types";
 
 // BALANCE MENSUAL
@@ -259,7 +258,7 @@ export async function obtenerBalanceMensual(
 ): Promise<BalanceMensual> {
   const hoy = hoyEnMexico(); const anio = anioTarget ?? hoy.anio; const mes = mesTarget ?? hoy.mes;
   if (!esMesCalendario(anio, mes)) throw new Error("Selecciona un mes válido entre 2000 y 2100.");
-  const db = await createClient(); const rango = rangoDelMes(anio, mes);
+  const db = await createClient();
   let cuentas: CuentaFinanciera[];
   if (opciones?.cuentasPreloaded) {
     cuentas = opciones.cuentasPreloaded;
@@ -295,33 +294,8 @@ export async function obtenerBalanceMensual(
     }
   }
 
-  const finanzas = resumirLibro(cuentas, filas, transferencias, rango.inicio, rango.finExclusivo);
-  const { tendencia6Meses, comparativaMesAnterior } = calcularTendenciaYComparativa(cuentas, filas, transferencias, anio, mes, 6, fechaHoy);
-  finanzas.tendencia6Meses = tendencia6Meses;
-  finanzas.comparativaMesAnterior = comparativaMesAnterior;
-  const ultimoDia = new Date(`${rango.finExclusivo}T12:00:00Z`); ultimoDia.setUTCDate(ultimoDia.getUTCDate() - 1);
-  finanzas.estimacionRendimientos = estimarRendimientosPendientes(cuentas, filas, transferencias, fechaHoy < rango.finExclusivo ? fechaHoy : ultimoDia.toISOString().slice(0, 10));
-  const delMes = filas.filter(t => t.fecha >= rango.inicio);
-  const traspasosDelMes = transferencias.filter(t => t.fecha >= rango.inicio);
-  const totales = calcularTotalesDetallados(delMes);
-  const porMetodo = (metodo: "efectivo" | "tarjeta") => {
-    const seleccion = finanzas.cuentas.filter(c => c.metodo_pago === metodo && !c.excluida_disponible);
-    return { ingresos: totales[metodo].ingresos, egresos: totales[metodo].egresos, neto: redondearMonto(seleccion.reduce((s, c) => s + c.variacion, 0)), saldo: redondearMonto(seleccion.reduce((s, c) => s + c.saldo, 0)) };
-  };
-  const ingresos = redondearMonto(finanzas.ingresosTrabajo + finanzas.apoyos + finanzas.rendimientosNetos);
-  const egresos = redondearMonto(finanzas.consumo - finanzas.reembolsos);
-  const impuestoSeparado = delMes.filter(t => naturalezaDe(t) === "retencion").reduce((s, t) => s + centavos(t.monto), 0) / 100;
   return {
-    actual: {
-      anio, mes, nombreMes: nombreDelMes(anio, mes), ingresos, egresos,
-      balance: redondearMonto(ingresos - egresos - impuestoSeparado),
-      saldoInicial: redondearMonto(finanzas.cuentas.filter(c => !c.excluida_disponible).reduce((s, c) => s + c.saldoInicial, 0)),
-      saldoTotalDisponible: finanzas.disponible, totalesEfectivo: porMetodo("efectivo"), totalesTarjeta: porMetodo("tarjeta"),
-      transferencias: traspasosDelMes, egresosFijos: totales.egresosFijos, egresosVariables: totales.egresosVariables,
-      egresosPorCategoria: totales.egresosPorCategoria, ingresosPorCliente: totales.ingresosPorCliente,
-      recurrentesCobrados: totales.recurrentesCobrados, transacciones: delMes, totalTransaccionesMes: delMes.length,
-      finanzas,
-    },
+    actual: calcularMes(cuentas, filas, transferencias, anio, mes, fechaHoy),
     rendimientosAcreditados,
   };
 }

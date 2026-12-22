@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Pencil, Plus, Trash2, X, Zap } from "lucide-react";
-import { crearTransaccion, eliminarTransaccion } from "@/app/dashboard/actions";
+import { eliminarTransaccion } from "@/app/dashboard/actions";
 import { hoyISOEnMexico } from "@/lib/dates";
 import { errorDeMonto, formatearMonto, parsearMonto } from "@/lib/format";
 import { naturalezaDe } from "@/lib/finance/ledger";
 import { DESTINOS_GASTO, etiquetasConDestino, NOMBRES_DESTINO, type DestinoGasto } from "@/lib/finance/spending";
 import type { CuentaFinanciera } from "@/lib/finance/types";
-import type { DashboardToast } from "@/components/dashboard/use-dashboard-data";
+import type { DashboardToast, RegistrarMovimiento } from "@/components/dashboard/use-dashboard-data";
 import type { Categoria, TransaccionConCategoria } from "@/lib/types";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import type { ValoresInicialesMovimiento } from "./transaction-form";
@@ -32,6 +32,7 @@ interface Props {
   transacciones: TransaccionConCategoria[];
   onAbrirFormulario: (valores: ValoresInicialesMovimiento) => void;
   onGuardado: (toast?: DashboardToast) => void;
+  onRegistrar: RegistrarMovimiento;
 }
 
 export function QuickTemplates({
@@ -40,6 +41,7 @@ export function QuickTemplates({
   transacciones,
   onAbrirFormulario,
   onGuardado,
+  onRegistrar,
 }: Props) {
   const [plantillas, setPlantillas] = useState<PlantillaRapida[]>([]);
   const [cargado, setCargado] = useState(false);
@@ -99,11 +101,11 @@ export function QuickTemplates({
       if (prev) prev.n += 1;
       else conteo.set(clave, { n: 1, tx });
     }
-    return [...conteo.values()]
-      .sort((a, b) => b.n - a.n)
+    return [...conteo.entries()]
+      .sort(([, a], [, b]) => b.n - a.n)
       .slice(0, 4)
-      .map(({ tx }) => ({
-        id: `sug-${tx.id}`,
+      .map(([clave, { tx }]) => ({
+        id: `sug-${clave}`,
         nombre: (tx.descripcion || tx.categoria?.nombre || "Movimiento").slice(0, 26),
         tipo: naturalezaDe(tx) === "ingreso" ? "ingreso" : "egreso",
         monto: Number(tx.monto) || null,
@@ -192,7 +194,7 @@ export function QuickTemplates({
 
     setRegistrandoId(p.id);
     try {
-      const { id } = await crearTransaccion({
+      const { id } = await onRegistrar({
         categoria_id: cat.id,
         monto: p.monto,
         descripcion: p.nombre,
@@ -202,7 +204,7 @@ export function QuickTemplates({
         metodo_pago: cuenta.metodo_pago,
         etiquetas: p.tipo === "egreso" ? etiquetasConDestino([], p.paraQuien) : [],
         clave_solicitud: crypto.randomUUID(),
-      });
+      }, { categoria: cat });
       onGuardado({
         texto: `${p.nombre}: ${formatearMonto(p.monto)} registrado`,
         tipo: "success",

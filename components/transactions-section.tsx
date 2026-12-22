@@ -209,10 +209,11 @@ export function TransactionsSection({
                   <button
                     key={t.id}
                     type="button"
+                    data-movimiento
                     disabled={t.pendiente}
                     onClick={() => abrirEdicion(t)}
                     className={`group flex w-full items-center justify-between p-3 sm:p-3.5 gap-3 text-left rounded-xl bg-white border border-[#E6EBE3] hover:border-[#286F50] transition-all ${
-                      t.pendiente ? "opacity-50 cursor-wait" : "cursor-pointer"
+                      t.pendiente ? "opacity-75 cursor-wait" : "cursor-pointer"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -250,6 +251,11 @@ export function TransactionsSection({
                           {naturaleza !== "egreso" && naturaleza !== "ingreso" && !esAuto && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded-md font-semibold bg-[#F4F7F2] text-[#5E7165] border border-[#DCE4DB]">
                               {NOMBRES_NATURALEZA[naturaleza]}
+                            </span>
+                          )}
+                          {t.pendiente && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md font-semibold bg-[#EDF5EF] text-[#286F50]">
+                              Guardando…
                             </span>
                           )}
                           {t.requiere_revision && (

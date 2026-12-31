@@ -896,6 +896,54 @@ html.dark .bg-\[\#EFF3EE\] {
   background-color: #1d2e27;
 }
 
+html.dark .bg-\[\#EDF1EB\] {
+  background-color: #22352d;
+}
+
+html.dark .bg-\[\#EDF5EF\]\/75 {
+  background-color: rgba(67, 168, 122, 0.14);
+}
+
+html.dark .bg-amber-50,
+html.dark .bg-amber-50\/70 {
+  background-color: rgba(216, 163, 93, 0.13);
+}
+
+html.dark .bg-indigo-50 {
+  background-color: rgba(129, 140, 248, 0.16);
+}
+
+html.dark .border-indigo-200 {
+  border-color: rgba(129, 140, 248, 0.35);
+}
+
+html.dark .text-indigo-700 {
+  color: #a5b4fc;
+}
+
+html.dark .text-\[\#6E4919\],
+html.dark .text-\[\#6E5324\] {
+  color: #f0c987;
+}
+
+html.dark .text-\[\#7F2D27\] {
+  color: #f3a69e;
+}
+
+html.dark .hover\:bg-white:hover {
+  background-color: #20342b;
+}
+
+html.dark .border-\[\#DCE4DB\]\/70,
+html.dark .border-\[\#DCE4DB\]\/60,
+html.dark .divide-\[\#E6EBE3\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #263a31;
+}
+
+html.dark .border-\[\#1C3028\] {
+  border-color: #e8f1ec;
+}
+
 /* Inicio: resultado del mes, próximos pagos y categorías. Usan los tokens para servir en ambos temas. */
 .money-delta { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .money-result { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-elevated); }

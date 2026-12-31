@@ -6,9 +6,10 @@ import { actualizarTransferencia, eliminarTransferencia } from "@/app/dashboard/
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatearFechaCorta } from "@/lib/dates";
 import { errorDeMonto, formatearMonto, parsearMonto } from "@/lib/format";
-import type { Categoria, Cliente, MetodoPago, TransaccionConCategoria, Transferencia } from "@/lib/types";
+import type { Categoria, Cliente, MetodoPagoTransaccion, TransaccionConCategoria, Transferencia } from "@/lib/types";
 import { useHistorySearch } from "./finance/use-ledger-search";
 import { NATURALEZAS, NOMBRES_NATURALEZA, type CuentaFinanciera } from "@/lib/finance/types";
+import type { TarjetaCreditoResumen } from "@/lib/finance/credit-cards";
 import { naturalezaDe, signoMovimiento } from "@/lib/finance/ledger";
 import type { FiltrosLibro } from "@/lib/dashboard/ledger";
 import { TransactionCaptureModal } from "./transaction-capture-modal";
@@ -17,18 +18,20 @@ interface Props {
   abierto: boolean;
   onCerrar: () => void;
   cuentas?: CuentaFinanciera[];
+  tarjetas?: TarjetaCreditoResumen[];
   categorias?: Categoria[];
   clientes?: Cliente[];
   inicial?: FiltrosLibro;
   onCambio?: () => void;
 }
 
-const NOMBRE_METODO: Record<MetodoPago, string> = {
+const NOMBRE_METODO: Record<MetodoPagoTransaccion, string> = {
   tarjeta: "Tarjeta",
   efectivo: "Efectivo",
+  credito: "Crédito",
 };
 
-export function HistorialModal({ abierto, onCerrar, cuentas = [], categorias = [], clientes = [], inicial = {}, onCambio }: Props) {
+export function HistorialModal({ abierto, onCerrar, cuentas = [], tarjetas = [], categorias = [], clientes = [], inicial = {}, onCambio }: Props) {
   const [editando, setEditando] = useState<TransaccionConCategoria | null>(null);
   const [editandoTraspaso, setEditandoTraspaso] = useState<Transferencia | null>(null);
   const [mostrarFiltros, setMostrarFiltros] = useState(
@@ -297,6 +300,7 @@ export function HistorialModal({ abierto, onCerrar, cuentas = [], categorias = [
           categorias={categorias}
           clientes={clientes}
           cuentas={cuentas}
+          tarjetas={tarjetas}
           transaccionEditar={editando}
           onCerrar={() => setEditando(null)}
           onEnviar={() => {}}

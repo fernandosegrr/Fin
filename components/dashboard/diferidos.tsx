@@ -11,6 +11,7 @@ export const CategoryManagerModal = diferir(() => import("../category-manager-mo
 
 const cargando = "Cargando…";
 export const AccountsSection = diferir(() => import("../finance/accounts-section").then(m => m.AccountsSection), { cargando });
+export const CreditCardsSection = diferir(() => import("../finance/credit-cards-section").then(m => m.CreditCardsSection), { cargando });
 export const SavingsGoalCard = diferir(() => import("../savings-goal-card").then(m => m.SavingsGoalCard), { cargando });
 export const MonthInsights = diferir(() => import("../month-insights").then(m => m.MonthInsights), { cargando });
 export const AnalyticsSummary = diferir(() => import("../analytics-summary").then(m => m.AnalyticsSummary), { cargando });
@@ -24,7 +25,7 @@ export const AsesorChat = diferir(() => import("../asesor-chat").then(m => m.Ase
 /** Adelanta las descargas de una en una, empezando por lo que más se usa. Devuelve cómo cancelarlo. */
 export function precargarDiferidos(): () => void {
   const pendientes = [
-    AccountTransactionForm, TransactionCaptureModal, AccountsSection, SavingsGoalCard, MonthInsights,
+    AccountTransactionForm, TransactionCaptureModal, AccountsSection, CreditCardsSection, SavingsGoalCard, MonthInsights,
     AnalyticsSummary, RecurringExpenses, PresupuestosProgreso, HistorialModal, CategoryManagerModal,
   ];
   let cancelado = false;

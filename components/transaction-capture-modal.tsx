@@ -8,6 +8,7 @@ import { useTransactionForm } from "./transactions/use-transaction-form";
 import type { DatosNuevaTransaccion } from "./transactions/types";
 import type { DashboardToast } from "./dashboard/use-dashboard-data";
 import type { CuentaFinanciera } from "@/lib/finance/types";
+import type { TarjetaCreditoResumen } from "@/lib/finance/credit-cards";
 import { AccountTransactionForm } from "./finance/transaction-form";
 
 export type { DatosNuevaTransaccion } from "./transactions/types";
@@ -22,11 +23,12 @@ interface Props {
   onEliminar?: (id: string) => void;
   onCategoriasCambiadas?: () => void;
   cuentas?: CuentaFinanciera[];
+  tarjetas?: TarjetaCreditoResumen[];
   onGuardado?: (aviso?: DashboardToast) => void;
 }
 
 export function TransactionCaptureModal(props: Props) {
-  if (props.cuentas?.length) return props.abierto ? <AccountTransactionForm categorias={props.categorias} clientes={props.clientes ?? []} cuentas={props.cuentas} transaccion={props.transaccionEditar} onCerrar={props.onCerrar} onGuardado={props.onGuardado} /> : null;
+  if (props.cuentas?.length) return props.abierto ? <AccountTransactionForm categorias={props.categorias} clientes={props.clientes ?? []} cuentas={props.cuentas} tarjetas={props.tarjetas} transaccion={props.transaccionEditar} onCerrar={props.onCerrar} onGuardado={props.onGuardado} /> : null;
   return <LegacyTransactionCaptureModal {...props} />;
 }
 

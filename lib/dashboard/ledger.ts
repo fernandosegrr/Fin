@@ -6,9 +6,9 @@ import { esFechaISO, hoyISOEnMexico } from "@/lib/dates";
 import { resumirLibro } from "@/lib/finance/ledger";
 import { proyectarRendimientos, estimarRendimientosPendientes } from "@/lib/finance/returns";
 import { NATURALEZAS, type FilaFinanciera, type NaturalezaMovimiento } from "@/lib/finance/types";
-import type { MetodoPago, TransaccionConCategoria, Transferencia } from "@/lib/types";
+import type { MetodoPagoTransaccion, TransaccionConCategoria, Transferencia } from "@/lib/types";
 
-export type FiltrosLibro = { busqueda?: string; tipo?: "todos" | "ingreso" | "egreso"; metodoPago?: "todos" | MetodoPago; cuentaId?: string; categoriaId?: string; naturaleza?: NaturalezaMovimiento | ""; desde?: string; hasta?: string; soloRevision?: boolean; offset?: number; limite?: number };
+export type FiltrosLibro = { busqueda?: string; tipo?: "todos" | "ingreso" | "egreso"; metodoPago?: "todos" | MetodoPagoTransaccion; cuentaId?: string; categoriaId?: string; naturaleza?: NaturalezaMovimiento | ""; desde?: string; hasta?: string; soloRevision?: boolean; offset?: number; limite?: number };
 export type ItemLibro = { clase: "transaccion"; key: string; fecha: string; creado_en: string; data: TransaccionConCategoria } | { clase: "transferencia"; key: string; fecha: string; creado_en: string; data: Transferencia };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
@@ -18,7 +18,7 @@ export async function buscarHistorialFinanciero(input: FiltrosLibro): Promise<{ 
   for (const id of [input.cuentaId, input.categoriaId]) if (id && !uuid.test(id)) throw new Error("El filtro seleccionado no es válido.");
   if (input.naturaleza && !(NATURALEZAS as readonly string[]).includes(input.naturaleza)) throw new Error("El tipo de movimiento no es válido.");
   if (input.tipo && !["todos", "ingreso", "egreso"].includes(input.tipo)) throw new Error("El tipo no es válido.");
-  if (input.metodoPago && !["todos", "efectivo", "tarjeta"].includes(input.metodoPago)) throw new Error("El método no es válido.");
+  if (input.metodoPago && !["todos", "efectivo", "tarjeta", "credito"].includes(input.metodoPago)) throw new Error("El método no es válido.");
   const db = await createClient();
   const { data, error } = await db.rpc("buscar_historial_financiero", {
     p_busqueda: input.busqueda?.trim().slice(0, 300) || "", p_tipo: input.tipo || "todos", p_metodo: input.metodoPago || "todos",

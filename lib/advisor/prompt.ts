@@ -15,7 +15,7 @@ function formatearLineaTransaccion(t: TransaccionConCategoria): string {
   const tipo = n === "ingreso" ? "Ingreso" : n === "egreso" ? "Egreso" : NOMBRES_NATURALEZA[n];
   const nombreCat = t.categoria?.nombre ? sanitizarDato(t.categoria.nombre, 50) : "Sin categoría";
   const grupo = t.categoria?.grupo ? ` (${t.categoria.grupo})` : "";
-  const metodo = t.metodo_pago === "efectivo" ? "efectivo" : "tarjeta";
+  const metodo = t.metodo_pago === "efectivo" ? "efectivo" : t.metodo_pago === "credito" ? "tarjeta de crédito" : "tarjeta";
   const detalle = t.descripcion ? `"${sanitizarDato(t.descripcion, 120)}"` : "(sin descripción)";
   const cliente = t.cliente?.nombre ? ` · cliente: ${sanitizarDato(t.cliente.nombre, 50)}` : "";
   const recurrente = t.gasto_recurrente_id ? " · [suscripción]" : "";
@@ -113,6 +113,17 @@ export function construirSystemPrompt(datos: {
     historicoIngresos: actual.finanzas.historicoIngresos,
     gastosDestino: actual.finanzas.gastosDestino && Object.fromEntries(Object.entries(actual.finanzas.gastosDestino).map(([periodo, grupos]) => [periodo, Object.fromEntries(Object.entries(grupos).map(([grupo, datos]) => [grupo, { total: datos.total, cantidad: datos.cantidad }]))])),
     cuentas: actual.finanzas.cuentas.map(c => ({ id: c.id, nombre: c.nombre, tipo: c.tipo, banco: c.banco, saldo: c.saldo, ahorro: c.excluida_disponible, generaRendimientosDesde: c.rendimiento_desde, rendimientoAutomatico: c.rendimiento_automatico, tasaAnual: c.tasa_anual, retencionAnual: c.retencion_anual, plan: c.plan, grupoRendimiento: c.grupo_rendimiento, gananciasNetasMes: c.rendimientosMes })),
+    tarjetasCredito: actual.finanzas.tarjetasCredito ? {
+      deudaTotal: actual.finanzas.tarjetasCredito.deudaTotal,
+      saldoAlCorteTotal: actual.finanzas.tarjetasCredito.saldoAlCorteTotal,
+      limiteTotal: actual.finanzas.tarjetasCredito.limiteTotal,
+      tarjetas: actual.finanzas.tarjetasCredito.tarjetas.map(tc => ({
+        id: tc.id, nombre: tc.name, ultimos4: tc.last_four, limite: tc.credit_limit, saldoActual: tc.saldoActual,
+        saldoAlCorte: tc.saldoAlCorte, disponible: tc.limiteDisponible, utilizacionPct: tc.utilizacionPct,
+        proximoCorte: tc.proximoCorte, diasParaCorte: tc.diasParaCorte, fechaLimitePago: tc.fechaLimitePago,
+        diasParaPago: tc.diasParaPago, alertaPagoProximo: tc.alertaPagoProximo,
+      })),
+    } : null,
     proyeccion30DiasConSaldoConstante: proyectarRendimientos(actual.finanzas.cuentas, 30, hoyISOEnMexico()),
   }) : "(modelo básico de cuentas)";
 

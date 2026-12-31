@@ -6,6 +6,7 @@ import type { Transferencia } from "@/lib/types";
 import { centavos, naturalezaDe, resumirLibro } from "./ledger";
 import { estimarRendimientosPendientes } from "./returns";
 import { calcularTendenciaYComparativa } from "./trends";
+import { resumirTarjetasCredito, type TarjetaCredito } from "./credit-cards";
 import type { CuentaFinanciera, FilaFinanciera } from "./types";
 
 /** Todo lo que se muestra de un mes, calculado en memoria a partir del libro hasta su cierre. */
@@ -16,9 +17,17 @@ export function calcularMes(
   anio: number,
   mes: number,
   fechaHoy: string,
+  tarjetasCredito?: TarjetaCredito[],
+  movimientosTarjetas?: FilaFinanciera[],
 ): BalanceMensual["actual"] {
   const rango = rangoDelMes(anio, mes);
   const finanzas = resumirLibro(cuentas, filas, transferencias, rango.inicio, rango.finExclusivo);
+  if (tarjetasCredito) {
+    const resumenTarjetas = resumirTarjetasCredito(tarjetasCredito, movimientosTarjetas ?? filas, fechaHoy);
+    finanzas.tarjetasCredito = resumenTarjetas;
+    finanzas.deudaTarjetas = resumenTarjetas.deudaTotal;
+    finanzas.patrimonio = redondearMonto(finanzas.activos - finanzas.deuda - resumenTarjetas.deudaTotal);
+  }
   const { tendencia6Meses, comparativaMesAnterior } = calcularTendenciaYComparativa(cuentas, filas, transferencias, anio, mes, 6, fechaHoy);
   finanzas.tendencia6Meses = tendencia6Meses;
   finanzas.comparativaMesAnterior = comparativaMesAnterior;

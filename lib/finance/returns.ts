@@ -88,9 +88,14 @@ function construirSaldosDiarios(
     if (t.eliminado_en || t.fecha > hasta) continue;
     const n = naturalezaDe(t);
     const monto = centavos(t.monto);
+    if (t.credit_card_id && n !== "credit_card_payment") continue;
     const cuenta = t.cuenta_id ?? defecto(t.metodo_pago);
     if (n === "traspaso") {
       trasladar(cuenta, t.cuenta_destino_id, monto, t.fecha);
+      continue;
+    }
+    if (n === "credit_card_payment") {
+      acumular(cuenta, -monto, t.fecha);
       continue;
     }
     acumular(cuenta, monto * signoMovimiento(t), t.fecha);

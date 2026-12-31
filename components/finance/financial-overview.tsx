@@ -19,8 +19,19 @@ function Variacion({ valor, etiqueta, subirEsBueno = false }: { valor?: number |
   );
 }
 
-export function FinancialOverview({ actual, onVerCuentas }: { actual: BalanceMensual["actual"]; onVerCuentas?: () => void }) {
+export function FinancialOverview({
+  actual,
+  onVerCuentas,
+  onVerTarjetas,
+}: {
+  actual: BalanceMensual["actual"];
+  onVerCuentas?: () => void;
+  onVerTarjetas?: () => void;
+}) {
   const f = actual.finanzas!;
+  const tc = f.tarjetasCredito;
+  const deudaTarjetas = f.deudaTarjetas ?? tc?.deudaTotal ?? 0;
+  const tieneTarjetas = Boolean(tc && tc.tarjetas.length > 0);
   const comp = f.comparativaMesAnterior;
   const periodo = comp ? etiquetaComparacion(comp) : "";
   const resultado = resultadoDelMes({ ingresos: actual.ingresos, balance: actual.balance, movimientos: actual.totalTransaccionesMes });
@@ -63,6 +74,29 @@ export function FinancialOverview({ actual, onVerCuentas }: { actual: BalanceMen
           </span>
           <strong className="money-value">{formatearMonto(f.ahorro)}</strong>
         </div>
+
+        {(tieneTarjetas || deudaTarjetas > 0) && (
+          <button
+            type="button"
+            onClick={onVerTarjetas ?? onVerCuentas}
+            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] hover:border-[#286F50] px-3.5 py-2.5 text-left transition-colors"
+          >
+            <span className="flex items-center gap-2 text-xs font-semibold text-[#475C50] min-w-0">
+              <CreditCard size={16} className={deudaTarjetas > 0 ? "text-[#A66E31] shrink-0" : "text-[#286F50] shrink-0"} />
+              <span className="truncate">
+                Deuda en tarjetas de crédito
+                {tc && tc.saldoAlCorteTotal > 0 && (
+                  <span className="hidden sm:inline font-normal text-[#5E7165]">
+                    {" "}· al corte <span className="money-value">{formatearMonto(tc.saldoAlCorteTotal)}</span>
+                  </span>
+                )}
+              </span>
+            </span>
+            <strong className={`text-sm font-bold tabular-nums money-value shrink-0 ${deudaTarjetas > 0 ? "text-[#AA524A]" : "text-[#286F50]"}`}>
+              {formatearMonto(deudaTarjetas)}
+            </strong>
+          </button>
+        )}
       </div>
 
       <div className="money-month">
@@ -97,11 +131,19 @@ export function FinancialOverview({ actual, onVerCuentas }: { actual: BalanceMen
           <summary>Ver desglose del mes</summary>
           <dl>
             <div><dt>Dinero total · con ahorro</dt><dd className="money-value">{formatearMonto(f.activos)}</dd></div>
-            {f.deuda > 0 && (
+            {(f.deuda > 0 || deudaTarjetas > 0) && (
               <>
-                <div><dt>Deuda pendiente</dt><dd className="money-value">{formatearMonto(f.deuda)}</dd></div>
+                {deudaTarjetas > 0 && (
+                  <div><dt>Deuda en tarjetas de crédito</dt><dd className="money-value">{formatearMonto(deudaTarjetas)}</dd></div>
+                )}
+                {f.deuda > 0 && (
+                  <div><dt>Préstamos pendientes</dt><dd className="money-value">{formatearMonto(f.deuda)}</dd></div>
+                )}
                 <div><dt>Patrimonio neto</dt><dd className="money-value">{formatearMonto(f.patrimonio)}</dd></div>
               </>
+            )}
+            {(f.pagosTarjetas ?? 0) > 0 && (
+              <div><dt>Pagos a tarjetas (transferencia)</dt><dd className="money-value">{formatearMonto(f.pagosTarjetas!)}</dd></div>
             )}
             {f.ingresosTrabajo > 0 && <div><dt>Trabajo</dt><dd className="money-value">{formatearMonto(f.ingresosTrabajo)}</dd></div>}
             {f.apoyos > 0 && <div><dt>Apoyos recibidos</dt><dd className="money-value">{formatearMonto(f.apoyos)}</dd></div>}

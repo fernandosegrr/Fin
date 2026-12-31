@@ -31,7 +31,7 @@ export function resumirLibro(
   const retencionPorCuenta = new Map<string, number>();
   const porId = new Map(cuentas.map(c => [c.id, c]));
   const defecto = (metodo?: string) => cuentas.find(c => c.codigo === (metodo === "efectivo" ? "efectivo" : "principal"))?.id;
-  const tot = { trabajo: 0, apoyos: 0, netos: 0, brutos: 0, impuestos: 0, consumo: 0, reembolsos: 0, financiacion: 0, pagos: 0, ajustes: 0, entradas: 0, salidas: 0, aportaciones: 0, retiros: 0 };
+  const tot = { trabajo: 0, apoyos: 0, netos: 0, brutos: 0, impuestos: 0, consumo: 0, reembolsos: 0, financiacion: 0, pagos: 0, pagosTarjetas: 0, ajustes: 0, entradas: 0, salidas: 0, aportaciones: 0, retiros: 0 };
   const historico = { trabajo: 0, apoyos: 0, rendimientos: 0, entradas: 0 };
   const compras: FilaFinanciera[] = [];
   const prestamos = new Map<string, number>();
@@ -61,6 +61,20 @@ export function resumirLibro(
     const n = naturalezaDe(t); const monto = centavos(t.monto); const cuenta = t.cuenta_id ?? defecto(t.metodo_pago);
     if (t.requiere_revision) pendientes++;
     if (n === "traspaso") { traslado(cuenta, t.cuenta_destino_id, monto, t.fecha); continue; }
+    // Pago a tarjeta de crédito: sale de la cuenta origen líquida, pero NO es consumo ni gasto nuevo.
+    if (n === "credit_card_payment") {
+      mover(cuenta, -monto, t.fecha);
+      if (t.fecha >= inicio) tot.pagosTarjetas += monto;
+      continue;
+    }
+    // Gasto o reembolso con tarjeta de crédito: NO resta ni suma a cuentas de débito/efectivo,
+    // pero SÍ cuenta en consumo/reembolsos del mes para presupuestos y gráficas.
+    if (t.credit_card_id) {
+      if (t.fecha < inicio) continue;
+      if (n === "egreso") { tot.consumo += monto; compras.push(t); }
+      if (n === "reembolso") tot.reembolsos += monto;
+      continue;
+    }
     const signo = signoMovimiento(t);
     mover(cuenta, monto * signo, t.fecha);
     if (signo > 0) historico.entradas += monto;
@@ -110,6 +124,7 @@ export function resumirLibro(
     rendimientosBrutos: tot.brutos / 100, retenciones: tot.impuestos / 100, consumo: tot.consumo / 100,
     rendimientosSinDesglose: { cantidad: sinDesglose, neto: netoSinDesglose / 100 },
     reembolsos: tot.reembolsos / 100, prestamosRecibidos: tot.financiacion / 100, pagosDeuda: tot.pagos / 100,
+    pagosTarjetas: tot.pagosTarjetas / 100,
     ajustes: tot.ajustes / 100, entradasPorIdentificar: tot.entradas / 100, salidasPorIdentificar: tot.salidas / 100,
     aportacionesAhorro: tot.aportaciones / 100, retirosAhorro: tot.retiros / 100, pendientes,
     historicoIngresos: { trabajo: historico.trabajo / 100, apoyos: historico.apoyos / 100, rendimientos: historico.rendimientos / 100, total: (historico.trabajo + historico.apoyos + historico.rendimientos) / 100, entradas: historico.entradas / 100, desde },

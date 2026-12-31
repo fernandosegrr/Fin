@@ -7,10 +7,12 @@ import { aplicarTransferencias, calcularTotalesDetallados, type FilaParaTotales 
 import type { ResumenMes, TransaccionConCategoria, Transferencia } from "@/lib/types";
 import type { ClienteSupabase } from "@/lib/dashboard/shared";
 import { obtenerCuentas } from "@/lib/dashboard/accounts";
+import { obtenerMovimientosTarjetas, obtenerTarjetasCredito } from "@/lib/dashboard/credit-cards";
 import { acreditarRendimientosPendientes } from "@/lib/dashboard/returns-sync";
 import { exigirUsuario } from "@/lib/dashboard/shared";
 import { calcularMes } from "@/lib/finance/month-balance";
 import { calcularRendimientosAutomaticosPendientes } from "@/lib/finance/returns";
+import type { TarjetaCredito } from "@/lib/finance/credit-cards";
 import type { CuentaFinanciera, FilaFinanciera } from "@/lib/finance/types";
 
 // BALANCE MENSUAL
@@ -254,7 +256,13 @@ export async function leerLibro(anioTarget?: number, mesTarget?: number): Promis
 export async function obtenerBalanceMensual(
   anioTarget?: number,
   mesTarget?: number,
-  opciones?: { cuentasPreloaded?: CuentaFinanciera[]; libroPreloaded?: LibroDelMes; sincronizarAutomaticos?: boolean },
+  opciones?: {
+    cuentasPreloaded?: CuentaFinanciera[];
+    libroPreloaded?: LibroDelMes;
+    tarjetasPreloaded?: TarjetaCredito[];
+    movimientosTarjetasPreloaded?: FilaFinanciera[];
+    sincronizarAutomaticos?: boolean;
+  },
 ): Promise<BalanceMensual> {
   const hoy = hoyEnMexico(); const anio = anioTarget ?? hoy.anio; const mes = mesTarget ?? hoy.mes;
   if (!esMesCalendario(anio, mes)) throw new Error("Selecciona un mes válido entre 2000 y 2100.");
@@ -270,9 +278,21 @@ export async function obtenerBalanceMensual(
       throw error;
     }
   }
-  const { transacciones: filasIniciales, transferencias } = opciones?.libroPreloaded ?? await leerLibro(anio, mes);
+  const [{ transacciones: filasIniciales, transferencias }, tarjetasCredito, movimientosTarjetas] = await Promise.all([
+    opciones?.libroPreloaded ? Promise.resolve(opciones.libroPreloaded) : leerLibro(anio, mes),
+    opciones?.tarjetasPreloaded ? Promise.resolve(opciones.tarjetasPreloaded) : obtenerTarjetasCredito(),
+    opciones?.movimientosTarjetasPreloaded ? Promise.resolve(opciones.movimientosTarjetasPreloaded) : obtenerMovimientosTarjetas(),
+  ]);
 
-  let filas = filasIniciales;
+  // Adjuntar resumen ligero de tarjeta a cada movimiento sin acoplar el SELECT SQL a un join nuevo.
+  const tarjetasPorId = new Map(tarjetasCredito.map(c => [c.id, { id: c.id, name: c.name, last_four: c.last_four, color: c.color }]));
+  const adjuntarTarjeta = (lista: FilaFinanciera[]) =>
+    tarjetasPorId.size
+      ? lista.map(t => (t.credit_card_id ? { ...t, credit_card: tarjetasPorId.get(t.credit_card_id) ?? null } : t))
+      : lista;
+
+  let filas = adjuntarTarjeta(filasIniciales);
+  const movsTarjetasEnriquecidos = adjuntarTarjeta(movimientosTarjetas);
   let rendimientosAcreditados: { cantidad: number; montoNeto: number } | undefined;
   const fechaHoy = hoyISOEnMexico();
 
@@ -295,7 +315,7 @@ export async function obtenerBalanceMensual(
   }
 
   return {
-    actual: calcularMes(cuentas, filas, transferencias, anio, mes, fechaHoy),
+    actual: calcularMes(cuentas, filas, transferencias, anio, mes, fechaHoy, tarjetasCredito, movsTarjetasEnriquecidos),
     rendimientosAcreditados,
   };
 }

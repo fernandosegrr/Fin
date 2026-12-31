@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { buscarHistorialFinanciero } from "@/app/dashboard/actions";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import type { FiltrosLibro, ItemLibro } from "@/lib/dashboard/ledger";
-import type { MetodoPago } from "@/lib/types";
+import type { MetodoPagoTransaccion } from "@/lib/types";
 import type { NaturalezaMovimiento } from "@/lib/finance/types";
 
 export function useHistorySearch(abierto: boolean, onCerrar: () => void, inicial: FiltrosLibro = {}, refresh = 0, escapeActivo = true) {
   const [busqueda, setBusqueda] = useState(""); const [tipo, setTipo] = useState<"todos" | "ingreso" | "egreso">("todos");
-  const [metodo, setMetodo] = useState<"todos" | MetodoPago>("todos"); const [cuentaId, setCuentaId] = useState("");
+  const [metodo, setMetodo] = useState<"todos" | MetodoPagoTransaccion>("todos"); const [cuentaId, setCuentaId] = useState("");
   const [categoriaId, setCategoriaId] = useState(""); const [naturaleza, setNaturaleza] = useState<NaturalezaMovimiento | "">("");
   const [desde, setDesde] = useState(""); const [hasta, setHasta] = useState(""); const [soloRevision, setSoloRevision] = useState(false);
   const [items, setItems] = useState<ItemLibro[]>([]); const [totalGeneral, setTotal] = useState(0);

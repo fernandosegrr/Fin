@@ -2,12 +2,16 @@ import { errorDeBaseDatos } from "@/lib/dashboard/errors";
 import { esErrorTransitorio } from "@/lib/supabase/retry";
 import { createClient } from "@/lib/supabase/server";
 import { esFechaISO, hoyISOEnMexico } from "@/lib/dates";
-import type { Categoria, Cliente, MetodoPago } from "@/lib/types";
+import type { Categoria, Cliente, MetodoPago, MetodoPagoTransaccion } from "@/lib/types";
 
 export type ClienteSupabase = Awaited<ReturnType<typeof createClient>>;
 
 export function esMetodoPago(valor: unknown): valor is MetodoPago {
   return valor === "tarjeta" || valor === "efectivo";
+}
+
+export function esMetodoPagoTransaccion(valor: unknown): valor is MetodoPagoTransaccion {
+  return valor === "tarjeta" || valor === "efectivo" || valor === "credito";
 }
 
 export function fechaOHoy(fecha?: string): string {

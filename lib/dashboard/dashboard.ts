@@ -1,5 +1,6 @@
 import { reintentarLectura } from "@/lib/supabase/retry";
 import { obtenerCuentas } from "@/lib/dashboard/accounts";
+import { obtenerMovimientosTarjetas, obtenerTarjetasCredito } from "@/lib/dashboard/credit-cards";
 import { leerLibro, obtenerBalanceMensual } from "@/lib/dashboard/balance";
 import { obtenerLimitesDelMes, obtenerPresupuestosConCategorias } from "@/lib/dashboard/budgets";
 import { obtenerCategorias } from "@/lib/dashboard/categories";
@@ -39,20 +40,27 @@ export async function obtenerDatosDashboard(
     }
   }
 
-  const [cuentas, libro, limites, [categorias, clientes], [gastosRecurrentes, meta]] = await Promise.all([
-    cargar("cuentas", () =>
-      obtenerCuentas().catch(error => {
-        if (/cuentas_financieras.*(?:schema cache|does not exist)|could not find.*cuentas_financieras/i.test(String(error))) {
-          return null;
-        }
-        throw error;
-      }),
-    ),
+  const [[cuentas, tarjetasCredito], libro, limites, [categorias, clientes], [gastosRecurrentes, meta, movimientosTarjetas]] = await Promise.all([
+    (async () => [
+      await cargar("cuentas", () =>
+        obtenerCuentas().catch(error => {
+          if (/cuentas_financieras.*(?:schema cache|does not exist)|could not find.*cuentas_financieras/i.test(String(error))) {
+            return null;
+          }
+          throw error;
+        }),
+      ),
+      await cargar("tarjetas de crédito", obtenerTarjetasCredito),
+    ] as const)(),
     // El fallo se guarda en vez de lanzarse: sin cuentas (esquema anterior) el libro no se usa.
     cargar("movimientos", () => leerLibro(anioTarget, mesTarget)).then(valor => ({ valor }), (error: unknown) => ({ error })),
     cargar("limites", () => obtenerLimitesDelMes(anioTarget, mesTarget)),
     (async () => [await cargar("categorias", obtenerCategorias), await cargar("clientes", obtenerClientes)] as const)(),
-    (async () => [await cargar("gastos recurrentes", obtenerGastosRecurrentes), await cargar("meta de ahorro", obtenerMetaAhorro)] as const)(),
+    (async () => [
+      await cargar("gastos recurrentes", obtenerGastosRecurrentes),
+      await cargar("meta de ahorro", obtenerMetaAhorro),
+      await cargar("movimientos tarjetas", obtenerMovimientosTarjetas),
+    ] as const)(),
   ]);
   if (cuentas && "error" in libro) throw libro.error;
 
@@ -61,6 +69,8 @@ export async function obtenerDatosDashboard(
     obtenerBalanceMensual(anioTarget, mesTarget, {
       cuentasPreloaded: cuentas ?? undefined,
       libroPreloaded: cuentas && "valor" in libro ? libro.valor : undefined,
+      tarjetasPreloaded: tarjetasCredito,
+      movimientosTarjetasPreloaded: movimientosTarjetas,
       sincronizarAutomaticos: !anioTarget && !mesTarget,
     }),
   );

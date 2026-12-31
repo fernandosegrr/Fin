@@ -63,7 +63,7 @@ model Transaccion {
   categoriaId       String   @map("categoria_id") @db.Uuid
   monto             Decimal  @db.Decimal
   fecha             DateTime @default(now()) @db.Date
-  /// Valores válidos: 'tarjeta' | 'efectivo' (CHECK constraint en la BD, no modelado aquí).
+  /// Valores válidos: 'tarjeta' | 'efectivo' | 'credito' (CHECK constraint en la BD, no modelado aquí).
   metodoPago        String   @default("tarjeta") @map("metodo_pago")
   descripcion       String?
   /// Suscripción/gasto recurrente que originó esta transacción, si aplica.
@@ -75,10 +75,15 @@ model Transaccion {
   categoria       Categoria        @relation(fields: [categoriaId], references: [id])
   gastoRecurrente GastoRecurrente? @relation(fields: [gastoRecurrenteId], references: [id])
   cliente         Cliente?         @relation(fields: [clienteId], references: [id])
+  creditCard      CreditCard?      @relation(fields: [creditCardId], references: [id])
 
   naturaleza              String?
   cuentaId                String?   @map("cuenta_id") @db.Uuid
   cuentaDestinoId         String?   @map("cuenta_destino_id") @db.Uuid
+  creditCardId            String?   @map("credit_card_id") @db.Uuid
+  installmentsTotal       Int?      @map("installments_total")
+  installmentNumber       Int?      @map("installment_number")
+  installmentGroupId      String?   @map("installment_group_id") @db.Uuid
   etiquetas               String[]  @default([])
   requiereRevision        Boolean   @default(false) @map("requiere_revision")
   motivoRevision          String?   @map("motivo_revision")
@@ -94,7 +99,29 @@ model Transaccion {
   @@index([userId, categoriaId])
   @@index([gastoRecurrenteId])
   @@index([clienteId])
+  @@index([userId, creditCardId, fecha])
   @@map("transacciones")
+}
+
+model CreditCard {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  name           String
+  creditLimit    Decimal  @map("credit_limit") @db.Decimal
+  closingDay     Int      @map("closing_day")
+  dueDay         Int      @map("due_day")
+  currentBalance Decimal  @default(0) @map("current_balance") @db.Decimal
+  color          String   @default("#1F4B38")
+  lastFour       String?  @map("last_four")
+  archived       Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  transacciones Transaccion[]
+
+  @@unique([id, userId])
+  @@index([userId, createdAt])
+  @@map("credit_cards")
 }
 
 model Cliente {

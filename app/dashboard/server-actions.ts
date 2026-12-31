@@ -15,6 +15,7 @@ import * as domainGoals from "@/lib/dashboard/goals";
 import * as domainDashboard from "@/lib/dashboard/dashboard";
 import * as domainHistory from "@/lib/dashboard/history";
 import * as domainAccounts from "@/lib/dashboard/accounts";
+import * as domainCreditCards from "@/lib/dashboard/credit-cards";
 import * as domainAudit from "@/lib/dashboard/audit";
 import * as domainLedger from "@/lib/dashboard/ledger";
 import { responder } from "@/lib/dashboard/accion";
@@ -45,6 +46,34 @@ export async function registrarRendimiento(...args: Parameters<typeof domainAcco
 
 export async function ajustarSaldoCuenta(...args: Parameters<typeof domainAccounts.ajustarSaldoCuenta>) {
   return responder("ajustarSaldoCuenta", () => domainAccounts.ajustarSaldoCuenta(...args));
+}
+
+export async function eliminarCuenta(...args: Parameters<typeof domainAccounts.eliminarCuenta>) {
+  return responder("eliminarCuenta", () => domainAccounts.eliminarCuenta(...args));
+}
+
+export async function restaurarCuenta(...args: Parameters<typeof domainAccounts.restaurarCuenta>) {
+  return responder("restaurarCuenta", () => domainAccounts.restaurarCuenta(...args));
+}
+
+export async function obtenerTarjetasCredito() {
+  return responder("obtenerTarjetasCredito", () => domainCreditCards.obtenerTarjetasCredito());
+}
+
+export async function guardarTarjetaCredito(...args: Parameters<typeof domainCreditCards.guardarTarjetaCredito>) {
+  return responder("guardarTarjetaCredito", () => domainCreditCards.guardarTarjetaCredito(...args));
+}
+
+export async function eliminarTarjetaCredito(...args: Parameters<typeof domainCreditCards.eliminarTarjetaCredito>) {
+  return responder("eliminarTarjetaCredito", () => domainCreditCards.eliminarTarjetaCredito(...args));
+}
+
+export async function restaurarTarjetaCredito(...args: Parameters<typeof domainCreditCards.restaurarTarjetaCredito>) {
+  return responder("restaurarTarjetaCredito", () => domainCreditCards.restaurarTarjetaCredito(...args));
+}
+
+export async function pagarTarjetaCredito(...args: Parameters<typeof domainCreditCards.pagarTarjetaCredito>) {
+  return responder("pagarTarjetaCredito", () => domainCreditCards.pagarTarjetaCredito(...args));
 }
 
 export async function restaurarTransferencia(...args: Parameters<typeof domainTransfers.restaurarTransferencia>) {

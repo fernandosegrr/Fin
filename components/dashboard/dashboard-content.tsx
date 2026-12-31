@@ -1,17 +1,18 @@
 "use client";
 
 import { memo } from "react";
+import { AlertTriangle, CreditCard } from "lucide-react";
 import { BalanceResumen } from "@/components/balance-resumen";
 import { TransactionsSection } from "@/components/transactions-section";
 import { SpendingFocus } from "../finance/spending-focus";
 import { QuickTemplates } from "../finance/quick-templates";
 import type { ValoresInicialesMovimiento } from "../finance/transaction-form";
-import { primerDiaDelMes, rangoDelMes, hoyISOEnMexico } from "@/lib/dates";
+import { formatearFechaCorta, primerDiaDelMes, rangoDelMes, hoyISOEnMexico } from "@/lib/dates";
 import type { RecurringExpensesProps } from "@/components/recurring/use-recurring-expenses";
 import type { TabId } from "@/components/dashboard-navigation";
 import type { useDashboardData } from "./use-dashboard-data";
 import {
-  AccountsSection, AnalyticsSummary, AsesorChat, FinancialCharts, MonthInsights, PresupuestosProgreso, RecurringExpenses, SavingsGoalCard,
+  AccountsSection, AnalyticsSummary, AsesorChat, CreditCardsSection, FinancialCharts, MonthInsights, PresupuestosProgreso, RecurringExpenses, SavingsGoalCard,
 } from "./diferidos";
 import type { FiltrosLibro } from "@/lib/dashboard/ledger";
 import { formatearMonto } from "@/lib/format";
@@ -20,9 +21,15 @@ import { proximosPagos } from "@/lib/finance/upcoming";
 import { TopCategories, UpcomingPayments } from "../finance/home-cards";
 
 export type PlanSubTab = "analisis" | "presupuestos" | "pagos";
+export type CuentasSubTab = "cuentas" | "tarjetas";
 
 interface Props {
   tabActiva: TabId;
+  cuentasSubTab: CuentasSubTab;
+  onCambiarCuentasSubTab: (sub: CuentasSubTab) => void;
+  tarjetaPagarId?: string | null;
+  onAbrirPagoTarjeta?: (cardId?: string) => void;
+  onLimpiarTarjetaPagar?: () => void;
   planSubTab: PlanSubTab;
   onCambiarPlanSubTab: (sub: PlanSubTab) => void;
   asesorVisitado: boolean;
@@ -37,6 +44,11 @@ interface Props {
 
 export const DashboardContent = memo(function DashboardContent({
   tabActiva,
+  cuentasSubTab,
+  onCambiarCuentasSubTab,
+  tarjetaPagarId,
+  onAbrirPagoTarjeta,
+  onLimpiarTarjetaPagar,
   planSubTab,
   onCambiarPlanSubTab,
   asesorVisitado,
@@ -79,15 +91,76 @@ export const DashboardContent = memo(function DashboardContent({
     onCambiarTab?.("plan");
   }
 
+  const alertasTarjetas = balance.actual.finanzas?.tarjetasCredito?.alertasPago ?? [];
+  const tarjetasResumen = balance.actual.finanzas?.tarjetasCredito;
+
+  function irACuentas(sub: CuentasSubTab) {
+    onCambiarCuentasSubTab(sub);
+    onCambiarTab?.("cuentas");
+  }
+
   return (
     <div id="contenido" tabIndex={-1} aria-busy={isPending} className={`mt-1 dashboard-content${mesDesfasado ? " is-stale" : ""}`}>
       {/* Pestaña 1: INICIO */}
       {tabActiva === "inicio" && (
         <div className="space-y-4 animate-in fade-in duration-300">
+          {/* Recordatorio de pago próximo de tarjeta de crédito (<= 5 días o vencido) */}
+          {alertasTarjetas.length > 0 && (
+            <section
+              aria-label="Recordatorio de pago de tarjeta de crédito"
+              className="space-y-2"
+            >
+              {alertasTarjetas.map(card => (
+                <div
+                  key={card.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
+                    card.pagoVencido
+                      ? "bg-[#FCF0ED] border-rose-500/30 text-[#7F2D27]"
+                      : "bg-amber-50 border-amber-500/30 text-[#6E4919]"
+                  }`}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div
+                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                        card.pagoVencido ? "bg-rose-500/15 text-[#AA524A]" : "bg-amber-500/15 text-[#A66E31]"
+                      }`}
+                    >
+                      <AlertTriangle size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold">
+                        {card.pagoVencido
+                          ? `Pago vencido en ${card.name}`
+                          : card.diasParaPago === 0
+                            ? `Hoy es la fecha límite de ${card.name}`
+                            : card.diasParaPago === 1
+                              ? `Mañana vence el pago de ${card.name}`
+                              : `Faltan ${card.diasParaPago} días para pagar ${card.name}`}
+                      </p>
+                      <p className="text-xs mt-0.5 opacity-90">
+                        Pago para no generar intereses:{" "}
+                        <strong className="money-value">{formatearMonto(card.saldoAlCorte)}</strong> · Límite{" "}
+                        <strong>{formatearFechaCorta(card.fechaLimitePago)}</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => (onAbrirPagoTarjeta ? onAbrirPagoTarjeta(card.id) : irACuentas("tarjetas"))}
+                    className="finance-action-primary !py-2 shrink-0"
+                  >
+                    <CreditCard size={14} /> Pagar tarjeta
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+
           <BalanceResumen
             actual={balance.actual}
             onTransferenciaRealizada={recargarDatos}
-            onVerCuentas={() => onCambiarTab?.("cuentas")}
+            onVerCuentas={() => irACuentas("cuentas")}
+            onVerTarjetas={() => irACuentas("tarjetas")}
           />
 
           {balance.actual.finanzas && onAbrirFormularioCon && (
@@ -128,26 +201,76 @@ export const DashboardContent = memo(function DashboardContent({
             categorias={categorias}
             clientes={clientes}
             cuentas={balance.actual.finanzas?.cuentas}
+            tarjetas={tarjetasResumen?.tarjetas}
             onTransaccionCambiada={recargarDatos}
             onAbrirHistorial={() => onVerDetalle?.({})}
           />
         </div>
       )}
 
-      {/* Pestaña 2: CUENTAS Y RENDIMIENTOS */}
+      {/* Pestaña 2: CUENTAS, RENDIMIENTOS Y TARJETAS DE CRÉDITO */}
       {tabActiva === "cuentas" && balance.actual.finanzas && (
-        <AccountsSection
-          finanzas={balance.actual.finanzas}
-          transferencias={balance.actual.transferencias}
-          onCambio={recargarDatos}
-        >
-          <SavingsGoalCard
-            meta={meta}
-            saldoActual={balance.actual.finanzas.ahorro}
-            cuentas={balance.actual.finanzas.cuentas}
-            onCambio={recargarDatos}
-          />
-        </AccountsSection>
+        <div className="space-y-4 animate-in fade-in duration-300">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="segmented-control w-full sm:w-auto" role="tablist" aria-label="Vistas de cuentas y tarjetas">
+              {([
+                ["cuentas", "Cuentas y ahorro"],
+                [
+                  "tarjetas",
+                  tarjetasResumen && tarjetasResumen.tarjetas.length > 0
+                    ? `Tarjetas de crédito (${tarjetasResumen.tarjetas.length})`
+                    : "Tarjetas de crédito",
+                ],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={cuentasSubTab === id}
+                  tabIndex={cuentasSubTab === id ? 0 : -1}
+                  onClick={() => onCambiarCuentasSubTab(id)}
+                  onKeyDown={moverEntrePestanas}
+                  className="flex-1 sm:flex-initial"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {cuentasSubTab === "cuentas" ? (
+            <AccountsSection
+              finanzas={balance.actual.finanzas}
+              transferencias={balance.actual.transferencias}
+              onCambio={recargarDatos}
+            >
+              <SavingsGoalCard
+                meta={meta}
+                saldoActual={balance.actual.finanzas.ahorro}
+                cuentas={balance.actual.finanzas.cuentas}
+                onCambio={recargarDatos}
+              />
+            </AccountsSection>
+          ) : (
+            <CreditCardsSection
+              resumen={
+                tarjetasResumen ?? {
+                  tarjetas: [],
+                  tarjetasArchivadas: [],
+                  deudaTotal: 0,
+                  saldoAlCorteTotal: 0,
+                  limiteTotal: 0,
+                  disponibleTotal: 0,
+                  alertasPago: [],
+                }
+              }
+              cuentas={balance.actual.finanzas.cuentas}
+              tarjetaInicialPagarId={tarjetaPagarId}
+              onLimpiarTarjetaInicial={onLimpiarTarjetaPagar}
+              onCambio={recargarDatos}
+            />
+          )}
+        </div>
       )}
 
       {/* Pestaña 3: PLAN Y ANÁLISIS (Análisis + Presupuestos + Pagos fijos) */}

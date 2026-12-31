@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useId } from "react";
-import { ArrowRightLeft, Check, ChevronDown, Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, Check, ChevronDown, CreditCard, Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { actualizarTransaccion, crearCategoria, crearCategoriasBasicas, crearCliente, crearTransaccion, eliminarTransaccion, obtenerDeudasPendientes, restaurarTransaccion } from "@/app/dashboard/actions";
 import { CategoryManagerModal } from "../category-manager-modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -12,6 +12,7 @@ import { naturalezaDe } from "@/lib/finance/ledger";
 import { sugerirCategoria } from "@/lib/finance/classification";
 import { sePuedeAdelantar } from "@/lib/finance/optimistic";
 import { NATURALEZAS, NOMBRES_NATURALEZA, type CuentaFinanciera, type NaturalezaMovimiento } from "@/lib/finance/types";
+import type { TarjetaCreditoResumen } from "@/lib/finance/credit-cards";
 import type { Categoria, Cliente, TransaccionConCategoria } from "@/lib/types";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import { destinoDelGasto, etiquetasConDestino, ETIQUETAS_DESTINO, DESTINOS_GASTO, NOMBRES_DESTINO, type DestinoGasto } from "@/lib/finance/spending";
@@ -36,6 +37,7 @@ export interface ValoresInicialesMovimiento {
   descripcion?: string;
   categoriaId?: string;
   cuentaId?: string;
+  creditCardId?: string;
   paraQuien?: DestinoGasto;
 }
 
@@ -43,6 +45,7 @@ interface Props {
   categorias: Categoria[];
   clientes: Cliente[];
   cuentas: CuentaFinanciera[];
+  tarjetas?: TarjetaCreditoResumen[];
   transaccion?: TransaccionConCategoria | null;
   valoresIniciales?: ValoresInicialesMovimiento;
   onCerrar: () => void;
@@ -56,6 +59,7 @@ export function AccountTransactionForm({
   categorias,
   clientes,
   cuentas,
+  tarjetas = [],
   transaccion: t,
   valoresIniciales,
   onCerrar,
@@ -84,6 +88,18 @@ export function AccountTransactionForm({
   const [sugeridaAuto, setSugeridaAuto] = useState(false);
   const [descripcion, setDescripcion] = useState(t?.descripcion || valoresIniciales?.descripcion || "");
   const [monto, setMonto] = useState(t ? String(t.monto) : valoresIniciales?.monto ?? "");
+  const tarjetasActivas = useMemo(() => tarjetas.filter(c => !c.archived), [tarjetas]);
+  const [medioPago, setMedioPago] = useState<"cuenta" | "credito">(
+    (t?.credit_card_id && naturalezaInicial !== "credit_card_payment") || valoresIniciales?.creditCardId
+      ? "credito"
+      : "cuenta",
+  );
+  const [creditCardId, setCreditCardId] = useState(
+    t?.credit_card_id || valoresIniciales?.creditCardId || tarjetasActivas[0]?.id || "",
+  );
+  const [conMsi, setConMsi] = useState(false);
+  const [mesesMsi, setMesesMsi] = useState(6);
+
   const [cuentaId, setCuentaId] = useState(
     t?.cuenta_id ||
       valoresIniciales?.cuentaId ||
@@ -167,6 +183,10 @@ export function AccountTransactionForm({
   function cambiarNaturaleza(nueva: NaturalezaMovimiento) {
     setNaturaleza(nueva);
     if (nueva === "egreso_pendiente") setParaQuien("sin_clasificar");
+    if (!["egreso", "reembolso", "egreso_pendiente"].includes(nueva)) {
+      setMedioPago("cuenta");
+      setConMsi(false);
+    }
     setCategoriaId("");
     setSugeridaAuto(false);
     manual.current = false;
@@ -227,12 +247,29 @@ export function AccountTransactionForm({
     setGuardando(true);
     setError(null);
     try {
+      const esPagoTarjeta = naturaleza === "credit_card_payment";
+      const usaTarjetaCredito =
+        !esPagoTarjeta &&
+        medioPago === "credito" &&
+        ["egreso", "reembolso", "egreso_pendiente"].includes(naturaleza);
       const cuenta = cuentas.find(c => c.id === cuentaId);
-      if (!cuenta) throw new Error("Selecciona una cuenta.");
+      const tarjetaElegida = tarjetas.find(c => c.id === creditCardId);
+      if (esPagoTarjeta) {
+        if (!cuenta) throw new Error("Selecciona la cuenta desde donde pagas.");
+        if (!tarjetaElegida) throw new Error("Selecciona la tarjeta de crédito.");
+      } else if (usaTarjetaCredito) {
+        if (!tarjetaElegida) throw new Error("Selecciona una tarjeta de crédito.");
+      } else if (!cuenta) {
+        throw new Error("Selecciona una cuenta.");
+      }
       // Se valida antes de crear categorías o clientes, para no dejar registros sueltos si el monto está mal.
       const conDesglose = naturaleza === "rendimiento" && !soloNeto;
       const problema = conDesglose ? errorDeMonto(bruto) ?? errorDeMonto(impuesto, { permitirCero: true }) : errorDeMonto(monto);
       if (problema) throw new Error(problema);
+      const msiTotal = !t && usaTarjetaCredito && naturaleza === "egreso" && conMsi ? Math.trunc(mesesMsi) : null;
+      if (msiTotal !== null && (!Number.isInteger(msiTotal) || msiTotal < 2 || msiTotal > 60)) {
+        throw new Error("Los meses sin intereses deben estar entre 2 y 60.");
+      }
       let idCategoria = categoriaId;
       if (!idCategoria && !["ingreso", "egreso"].includes(naturaleza)) {
         const existente = todas.find(c => c.naturaleza === naturaleza && !c.archivada);
@@ -267,9 +304,11 @@ export function AccountTransactionForm({
         descripcion: descripcion.trim() || null,
         fecha,
         naturaleza,
-        cuenta_id: cuentaId,
+        cuenta_id: usaTarjetaCredito ? null : cuentaId,
         cuenta_destino_id: naturaleza === "traspaso" ? destino : null,
-        metodo_pago: cuenta.metodo_pago,
+        credit_card_id: usaTarjetaCredito || esPagoTarjeta ? (tarjetaElegida?.id ?? null) : null,
+        ...(msiTotal ? { installments_total: msiTotal } : {}),
+        metodo_pago: usaTarjetaCredito ? ("credito" as const) : (cuenta?.metodo_pago ?? "tarjeta"),
         cliente_id: cli,
         etiquetas: ["egreso", "egreso_pendiente"].includes(naturaleza)
           ? etiquetasConDestino(listaEtiquetas, paraQuien)
@@ -287,14 +326,15 @@ export function AccountTransactionForm({
       } else {
         const nuevo = { ...payload, movimiento_relacionado_id: relacionado, clave_solicitud: solicitud.current.id };
         const categoria = todas.find(c => c.id === idCategoria);
-        if (onRegistrar && categoria && sePuedeAdelantar(naturaleza)) {
+        if (onRegistrar && categoria && sePuedeAdelantar(naturaleza, payload.credit_card_id, msiTotal)) {
           await onRegistrar(nuevo, { categoria, cliente: clienteElegido });
         } else {
           await crearTransaccion(nuevo);
         }
       }
       const mesGuardado = fecha.slice(0, 7) === hoyISOEnMexico().slice(0, 7) ? "" : ` en ${nombreDelMes(Number(fecha.slice(0, 4)), Number(fecha.slice(5, 7)))}`;
-      onGuardado?.({ texto: t ? "Cambios guardados." : `${NOMBRE_CORTO[naturaleza] ?? "Movimiento"} de ${formatearMonto(importe)} registrado${mesGuardado}.` });
+      const sufijoMsi = msiTotal ? ` (${msiTotal} MSI)` : "";
+      onGuardado?.({ texto: t ? "Cambios guardados." : `${NOMBRE_CORTO[naturaleza] ?? "Movimiento"} de ${formatearMonto(importe)}${sufijoMsi} registrado${mesGuardado}.` });
       onCerrar();
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo guardar.");
@@ -627,38 +667,180 @@ export function AccountTransactionForm({
               </div>
             ) : (
               <div className="space-y-3">
-                <div>
-                  <span className="block text-xs font-medium text-[#5E7165] mb-1.5">Cuenta</span>
-                  {cuentasActivas.length <= 4 && !t?.cuenta_id ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {cuentasActivas.map(c => {
-                        const activa = cuentaId === c.id;
-                        return (
-                          <button
-                            key={c.id}
-                            type="button"
-                            aria-pressed={activa}
-                            onClick={() => setCuentaId(c.id)}
-                            className={`min-h-10 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                              activa
-                                ? "bg-[#E7F1E8] text-[#245C42] border-[#286F50]"
-                                : "bg-[#F7F9F5] text-[#5E7165] border-[#DCE4DB] hover:border-[#286F50]"
-                            }`}
-                          >
-                            {c.nombre}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <select required value={cuentaId} onChange={e => setCuentaId(e.target.value)} className={campo}>
-                      <option value="">Selecciona</option>
-                      {cuentas.filter(c => !c.archivada || c.id === cuentaId).map(c => (
-                        <option key={c.id} value={c.id}>{c.nombre}</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                {/* Selector Cuenta normal vs Tarjeta de crédito para gastos/reembolsos */}
+                {["egreso", "reembolso", "egreso_pendiente"].includes(naturaleza) && tarjetasActivas.length > 0 && (
+                  <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#F4F7F2] p-1 border border-[#DCE4DB]">
+                    <button
+                      type="button"
+                      aria-pressed={medioPago === "cuenta"}
+                      onClick={() => {
+                        setMedioPago("cuenta");
+                        setConMsi(false);
+                      }}
+                      className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                        medioPago === "cuenta"
+                          ? "bg-white text-[#1C3028] border border-[#DCE4DB] shadow-sm"
+                          : "text-[#5E7165] hover:text-[#1C3028]"
+                      }`}
+                    >
+                      Cuenta (débito / efectivo)
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={medioPago === "credito"}
+                      onClick={() => {
+                        setMedioPago("credito");
+                        if (!creditCardId && tarjetasActivas[0]) setCreditCardId(tarjetasActivas[0].id);
+                      }}
+                      className={`py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                        medioPago === "credito"
+                          ? "bg-[#EDF5EF] text-[#245C42] border border-[#286F50]/30 shadow-sm"
+                          : "text-[#5E7165] hover:text-[#1C3028]"
+                      }`}
+                    >
+                      <CreditCard size={14} /> Tarjeta de crédito
+                    </button>
+                  </div>
+                )}
+
+                {naturaleza === "credit_card_payment" ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block text-xs font-medium text-[#5E7165]">
+                      Cuenta de origen
+                      <select required value={cuentaId} onChange={e => setCuentaId(e.target.value)} className={campo}>
+                        <option value="">Selecciona</option>
+                        {cuentas.filter(c => !c.archivada || c.id === cuentaId).map(c => (
+                          <option key={c.id} value={c.id}>{c.nombre}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-medium text-[#5E7165]">
+                      Tarjeta a pagar
+                      <select required value={creditCardId} onChange={e => setCreditCardId(e.target.value)} className={campo}>
+                        <option value="">Selecciona</option>
+                        {tarjetas.filter(c => !c.archived || c.id === creditCardId).map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}{c.last_four ? ` (•••• ${c.last_four})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                ) : medioPago === "credito" && ["egreso", "reembolso", "egreso_pendiente"].includes(naturaleza) ? (
+                  <div className="space-y-3">
+                    <label className="block text-xs font-medium text-[#5E7165]">
+                      Tarjeta de crédito
+                      <select required value={creditCardId} onChange={e => setCreditCardId(e.target.value)} className={campo}>
+                        <option value="">Selecciona una tarjeta</option>
+                        {tarjetas.filter(c => !c.archived || c.id === creditCardId).map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}{c.last_four ? ` · •••• ${c.last_four}` : ""} · Disp. {formatearMonto(c.limiteDisponible)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {!t && naturaleza === "egreso" && (
+                      <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#1C3028]">Modalidad de pago</span>
+                          <div className="flex rounded-lg bg-white p-0.5 border border-[#DCE4DB] text-[11px]">
+                            <button
+                              type="button"
+                              aria-pressed={!conMsi}
+                              onClick={() => setConMsi(false)}
+                              className={`px-2.5 py-1 rounded-md font-semibold ${!conMsi ? "bg-[#286F50] text-white" : "text-[#5E7165]"}`}
+                            >
+                              Contado
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={conMsi}
+                              onClick={() => setConMsi(true)}
+                              className={`px-2.5 py-1 rounded-md font-semibold ${conMsi ? "bg-[#286F50] text-white" : "text-[#5E7165]"}`}
+                            >
+                              MSI
+                            </button>
+                          </div>
+                        </div>
+
+                        {conMsi && (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap gap-1.5">
+                              {[3, 6, 9, 12, 18, 24].map(m => (
+                                <button
+                                  key={m}
+                                  type="button"
+                                  aria-pressed={mesesMsi === m}
+                                  onClick={() => setMesesMsi(m)}
+                                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${
+                                    mesesMsi === m
+                                      ? "bg-[#286F50] text-white border-[#286F50]"
+                                      : "bg-white text-[#475C50] border-[#DCE4DB] hover:border-[#286F50]"
+                                  }`}
+                                >
+                                  {m} MSI
+                                </button>
+                              ))}
+                              <input
+                                type="number"
+                                min={2}
+                                max={60}
+                                aria-label="Número de meses sin intereses"
+                                value={mesesMsi}
+                                onChange={e => setMesesMsi(Number(e.target.value) || 2)}
+                                className="w-16 rounded-lg border border-[#DCE4DB] bg-white px-2 py-1 text-xs font-semibold text-center"
+                              />
+                            </div>
+                            {!Number.isNaN(parsearMonto(monto)) && parsearMonto(monto) > 0 && mesesMsi >= 2 && (
+                              <p className="text-[11px] text-[#245C42] font-medium">
+                                Se crearán <strong>{mesesMsi} mensualidades</strong> de aprox.{" "}
+                                <strong className="money-value">{formatearMonto(parsearMonto(monto) / mesesMsi)}</strong>/mes sin intereses.
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-[#5E7165]">
+                      Cuenta en tus presupuestos y gráficas sin descontar tus cuentas de débito/efectivo.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <span className="block text-xs font-medium text-[#5E7165] mb-1.5">Cuenta</span>
+                    {cuentasActivas.length <= 4 && !t?.cuenta_id ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {cuentasActivas.map(c => {
+                          const activa = cuentaId === c.id;
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              aria-pressed={activa}
+                              onClick={() => setCuentaId(c.id)}
+                              className={`min-h-10 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                                activa
+                                  ? "bg-[#E7F1E8] text-[#245C42] border-[#286F50]"
+                                  : "bg-[#F7F9F5] text-[#5E7165] border-[#DCE4DB] hover:border-[#286F50]"
+                              }`}
+                            >
+                              {c.nombre}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <select required value={cuentaId} onChange={e => setCuentaId(e.target.value)} className={campo}>
+                        <option value="">Selecciona</option>
+                        {cuentas.filter(c => !c.archivada || c.id === cuentaId).map(c => (
+                          <option key={c.id} value={c.id}>{c.nombre}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
 
                 {campoFecha}
               </div>

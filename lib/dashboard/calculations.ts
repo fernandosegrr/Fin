@@ -1,13 +1,14 @@
-import type { EgresoPorCategoria, IngresoPorCliente, GrupoCategoria, MetodoPago, TipoCategoria } from "@/lib/types";
+import type { EgresoPorCategoria, IngresoPorCliente, GrupoCategoria, MetodoPago, MetodoPagoTransaccion, TipoCategoria } from "@/lib/types";
 import { centavos, naturalezaDe, signoMovimiento } from "@/lib/finance/ledger";
 import type { NaturalezaMovimiento } from "@/lib/finance/types";
 
 /** Fila mínima para agregar totales: es lo que seleccionan las consultas SIN límite de filas. */
 export type FilaParaTotales = {
   monto: number;
-  metodo_pago?: MetodoPago;
+  metodo_pago?: MetodoPagoTransaccion;
   gasto_recurrente_id?: string | null;
   cliente_id?: string | null;
+  credit_card_id?: string | null;
   categoria: { id: string; nombre: string; tipo: TipoCategoria; grupo: GrupoCategoria | null } | null;
   cliente?: { id: string; nombre: string } | null;
   naturaleza?: NaturalezaMovimiento | null;
@@ -71,7 +72,7 @@ export function calcularTotalesDetallados(filas: FilaParaTotales[]): TotalesCalc
     } else if (esGasto && fila.categoria) {
       egresos += montoCategoria;
       if (esEfectivo) efectivo.egresos += montoCategoria;
-      else tarjeta.egresos += montoCategoria;
+      else if (fila.metodo_pago !== "credito" && !fila.credit_card_id) tarjeta.egresos += montoCategoria;
       // La distribución de consumo describe compras; el reembolso se muestra aparte.
       if (naturaleza === "reembolso") continue;
 

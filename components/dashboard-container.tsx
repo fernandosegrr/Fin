@@ -12,7 +12,7 @@ import { formatearMonto } from "@/lib/format";
 import type { MetodoPago } from "@/lib/types";
 import { useDashboardData, type DashboardInitialData } from "./dashboard/use-dashboard-data";
 import { useDashboardRealtime } from "./dashboard/use-dashboard-realtime";
-import { DashboardContent, type PlanSubTab } from "./dashboard/dashboard-content";
+import { DashboardContent, type CuentasSubTab, type PlanSubTab } from "./dashboard/dashboard-content";
 import { AccountTransactionForm, CategoryManagerModal, HistorialModal, precargarDiferidos } from "./dashboard/diferidos";
 import { HeaderTools } from "./dashboard/header-tools";
 import { useGuardarUltimoVisto } from "./dashboard/ultimo-visto";
@@ -34,6 +34,8 @@ export function DashboardContainer({
   initialRendimientosAcreditados,
 }: DashboardInitialData) {
   const [tabActiva, setTabActiva] = useState<TabId>("inicio");
+  const [cuentasSubTab, setCuentasSubTab] = useState<CuentasSubTab>("cuentas");
+  const [tarjetaPagarId, setTarjetaPagarId] = useState<string | null>(null);
   const [planSubTab, setPlanSubTab] = useState<PlanSubTab>("analisis");
   useEffect(() => { window.scrollTo({ top: 0, behavior: "instant" }); }, [tabActiva]);
   const [asesorVisitado, setAsesorVisitado] = useState(false);
@@ -131,6 +133,14 @@ export function DashboardContainer({
     setTabActiva(tab);
   }, []);
 
+  const abrirPagoTarjeta = useCallback((cardId?: string) => {
+    setCuentasSubTab("tarjetas");
+    setTarjetaPagarId(cardId ?? null);
+    setTabActiva("cuentas");
+  }, []);
+
+  const limpiarTarjetaPagar = useCallback(() => setTarjetaPagarId(null), []);
+
   const abrirFormularioNuevo = useCallback((valores?: ValoresInicialesMovimiento) => {
     const id = ++siguienteFormularioRef.current;
     setFormularios(lista => (lista.some(f => !f.guardando) ? lista : [...lista, { id, valores }]));
@@ -208,6 +218,11 @@ export function DashboardContainer({
 
       <DashboardContent
         tabActiva={tabActiva}
+        cuentasSubTab={cuentasSubTab}
+        onCambiarCuentasSubTab={setCuentasSubTab}
+        tarjetaPagarId={tarjetaPagarId}
+        onAbrirPagoTarjeta={abrirPagoTarjeta}
+        onLimpiarTarjetaPagar={limpiarTarjetaPagar}
         planSubTab={planSubTab}
         onCambiarPlanSubTab={setPlanSubTab}
         asesorVisitado={asesorVisitado}
@@ -224,6 +239,7 @@ export function DashboardContainer({
         onCerrar={() => setHistorialAbierto(false)}
         inicial={filtrosHistorial}
         cuentas={balance.actual.finanzas?.cuentas}
+        tarjetas={balance.actual.finanzas?.tarjetasCredito?.tarjetas}
         categorias={datos.categorias}
         clientes={datos.clientes}
         onCambio={recargarDatos}
@@ -242,6 +258,7 @@ export function DashboardContainer({
           categorias={datos.categorias}
           clientes={datos.clientes}
           cuentas={balance.actual.finanzas!.cuentas}
+          tarjetas={balance.actual.finanzas!.tarjetasCredito?.tarjetas}
           valoresIniciales={valores}
           onCerrar={() => setFormularios(lista => lista.filter(f => f.id !== id))}
           onGuardado={recargarDatos}

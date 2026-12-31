@@ -11,6 +11,7 @@ import type { Categoria, Cliente, TransaccionConCategoria } from "@/lib/types";
 import { CategoryManagerModal, TransactionCaptureModal } from "./dashboard/diferidos";
 import { useTransactions } from "./transactions/use-transactions";
 import type { CuentaFinanciera } from "@/lib/finance/types";
+import type { TarjetaCreditoResumen } from "@/lib/finance/credit-cards";
 import { naturalezaDe, signoMovimiento } from "@/lib/finance/ledger";
 import { NOMBRES_NATURALEZA } from "@/lib/finance/types";
 import { ETIQUETA_RENDIMIENTO_AUTO } from "@/lib/finance/returns";
@@ -22,6 +23,7 @@ interface Props {
   categorias: Categoria[];
   clientes?: Cliente[];
   cuentas?: CuentaFinanciera[];
+  tarjetas?: TarjetaCreditoResumen[];
   onTransaccionCambiada?: (mensajeToast?: DashboardToast) => void;
   onAbrirHistorial?: () => void;
 }
@@ -32,6 +34,7 @@ export function TransactionsSection({
   categorias,
   clientes = [],
   cuentas = [],
+  tarjetas = [],
   onTransaccionCambiada,
   onAbrirHistorial,
 }: Props) {
@@ -47,6 +50,10 @@ export function TransactionsSection({
 
   const cuentasActivas = useMemo(() => cuentas.filter(c => !c.archivada), [cuentas]);
   const nombresCuentas = useMemo(() => new Map(cuentas.map(c => [c.id, c.nombre])), [cuentas]);
+  const nombresTarjetas = useMemo(
+    () => new Map(tarjetas.map(t => [t.id, t.last_four ? `${t.name} •••• ${t.last_four}` : t.name])),
+    [tarjetas],
+  );
 
   return (
     <>
@@ -151,6 +158,19 @@ export function TransactionsSection({
                       {c.nombre}
                     </button>
                   ))}
+                  {tarjetas.map(tc => (
+                    <button
+                      key={tc.id}
+                      type="button"
+                      aria-pressed={filtroCuentaId === tc.id}
+                      onClick={() => setFiltroCuentaId(tc.id)}
+                      className={`min-h-10 px-2.5 py-1 rounded-lg font-semibold transition-all ${
+                        filtroCuentaId === tc.id ? "bg-white text-[#286F50] shadow-sm" : "text-[#5E7165] hover:text-[#1C3028]"
+                      }`}
+                    >
+                      {tc.name}
+                    </button>
+                  ))}
                 </div>
               ) : (
                 <div className="flex rounded-xl bg-[#F7F9F5] p-1 border border-[#DCE4DB] text-xs">
@@ -199,10 +219,17 @@ export function TransactionsSection({
             <div className="space-y-2">
               {transaccionesFiltradas.slice(0, limiteVisible).map((t) => {
                 const naturaleza = naturalezaDe(t);
-                const esTraspaso = naturaleza === "traspaso";
-                const esIngreso = signoMovimiento(t) > 0;
+                const esPagoTarjeta = naturaleza === "credit_card_payment";
+                const esTraspaso = naturaleza === "traspaso" || esPagoTarjeta;
+                const esIngreso = !esTraspaso && signoMovimiento(t) > 0;
                 const esAuto = naturaleza === "rendimiento" && (t.etiquetas ?? []).includes(ETIQUETA_RENDIMIENTO_AUTO);
-                const nombreCuenta = (t.cuenta_id && nombresCuentas.get(t.cuenta_id)) || (t.metodo_pago === "efectivo" ? "Efectivo" : "Tarjeta");
+                const nombreTarjeta =
+                  (t.credit_card_id && nombresTarjetas.get(t.credit_card_id)) ||
+                  (t.credit_card ? (t.credit_card.last_four ? `${t.credit_card.name} •••• ${t.credit_card.last_four}` : t.credit_card.name) : null);
+                const nombreCuentaBase = (t.cuenta_id && nombresCuentas.get(t.cuenta_id)) || (t.metodo_pago === "efectivo" ? "Efectivo" : "Tarjeta");
+                const nombreCuenta = esPagoTarjeta
+                  ? `${nombreCuentaBase} → ${nombreTarjeta ?? "Tarjeta de crédito"}`
+                  : nombreTarjeta ?? nombreCuentaBase;
                 const etiquetasVisibles = (t.etiquetas ?? []).filter(e => e !== ETIQUETA_RENDIMIENTO_AUTO);
 
                 return (
@@ -253,6 +280,11 @@ export function TransactionsSection({
                               {NOMBRES_NATURALEZA[naturaleza]}
                             </span>
                           )}
+                          {t.installment_number && t.installments_total && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              {t.installment_number}/{t.installments_total} MSI
+                            </span>
+                          )}
                           {t.pendiente && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded-md font-semibold bg-[#EDF5EF] text-[#286F50]">
                               Guardando…
@@ -300,6 +332,7 @@ export function TransactionsSection({
 
       {modalCapturaAbierto && <TransactionCaptureModal
         cuentas={cuentas}
+        tarjetas={tarjetas}
         onGuardado={onTransaccionCambiada}
         onCategoriasCambiadas={() => onTransaccionCambiada?.()}
         categorias={categorias}

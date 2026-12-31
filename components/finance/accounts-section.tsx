@@ -1,15 +1,17 @@
 "use client";
 
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRightLeft, Check, ChevronDown, Landmark, Loader2, Plus, RefreshCw, Sparkles, TrendingUp, X } from "lucide-react";
+import { ArrowRightLeft, Check, ChevronDown, Landmark, Loader2, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TrendingUp, X } from "lucide-react";
 import {
   ajustarSaldoCuenta,
   actualizarTransferencia,
   alternarRendimientoAutomatico,
   crearTransferencia,
+  eliminarCuenta,
   eliminarTransferencia,
   guardarCuenta,
   registrarRendimiento,
+  restaurarCuenta,
   restaurarTransferencia,
   sincronizarRendimientos,
 } from "@/app/dashboard/actions";
@@ -40,6 +42,10 @@ export function AccountsSection({
   const [modo, setModo] = useState<Modo | null>(null);
   const [editando, setEditando] = useState<Transferencia | CuentaConSaldo | null>(null);
   const [traspasoABorrar, setTraspasoABorrar] = useState<Transferencia | null>(null);
+  const [cuentaACerrar, setCuentaACerrar] = useState<CuentaConSaldo | null>(null);
+  const [conciliarAlCerrar, setConciliarAlCerrar] = useState(true);
+  const [cerrandoCuenta, setCerrandoCuenta] = useState(false);
+  const [restaurandoCuentaId, setRestaurandoCuentaId] = useState<string | null>(null);
   const [borrando, setBorrando] = useState(false);
   const [eliminada, setEliminada] = useState<string | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
@@ -48,6 +54,7 @@ export function AccountsSection({
   const cuentas = f.cuentas
     .filter(c => !c.archivada)
     .sort((a, b) => ({ principal: 0, ahorro: 1, efectivo: 2, reserva: 3 }[a.tipo] - { principal: 0, ahorro: 1, efectivo: 2, reserva: 3 }[b.tipo]));
+  const cuentasArchivadas = f.cuentas.filter(c => c.archivada);
 
   const hoy = hoyISOEnMexico();
   const bases = useMemo(
@@ -84,6 +91,46 @@ export function AccountsSection({
       onCambio({ texto: e instanceof Error ? e.message : "No se pudo quitar.", tipo: "error" });
     } finally {
       setBorrando(false);
+    }
+  }
+
+  async function confirmarCerrarCuenta() {
+    if (!cuentaACerrar || cerrandoCuenta) return;
+    setCerrandoCuenta(true);
+    try {
+      const tieneSaldo = Math.abs(cuentaACerrar.saldo) >= 0.01;
+      const res = await eliminarCuenta(cuentaACerrar.id, {
+        conciliarACero: tieneSaldo && conciliarAlCerrar,
+      });
+      const nombreCerrada = cuentaACerrar.nombre;
+      setCuentaACerrar(null);
+      onCambio({
+        texto:
+          res.modo === "eliminada"
+            ? `Cuenta "${nombreCerrada}" eliminada permanentemente.`
+            : `Cuenta "${nombreCerrada}" cerrada y archivada${tieneSaldo && conciliarAlCerrar ? " (saldo conciliado a $0)" : ""}.`,
+        tipo: "info",
+      });
+    } catch (e) {
+      onCambio({
+        texto: e instanceof Error ? e.message : "No se pudo cerrar la cuenta.",
+        tipo: "error",
+      });
+    } finally {
+      setCerrandoCuenta(false);
+    }
+  }
+
+  async function manejarRestaurarCuenta(c: CuentaConSaldo) {
+    if (restaurandoCuentaId) return;
+    setRestaurandoCuentaId(c.id);
+    try {
+      await restaurarCuenta(c.id);
+      onCambio({ texto: `Cuenta "${c.nombre}" reactivada.`, tipo: "success" });
+    } catch (e) {
+      onCambio({ texto: e instanceof Error ? e.message : "No se pudo reactivar la cuenta.", tipo: "error" });
+    } finally {
+      setRestaurandoCuentaId(null);
     }
   }
 
@@ -256,6 +303,20 @@ export function AccountsSection({
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" className="finance-action !py-1.5" onClick={() => abrir("ajuste", c)}>Conciliar saldo</button>
                 <button type="button" className="finance-action !py-1.5" onClick={() => abrir("cuenta", c)}>Editar</button>
+                {cuentas.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`Cerrar o eliminar ${c.nombre}`}
+                    title="Cerrar o eliminar cuenta"
+                    className="finance-action !py-1.5 !text-[#AA524A]"
+                    onClick={() => {
+                      setConciliarAlCerrar(true);
+                      setCuentaACerrar(c);
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
                 {c.grupo_rendimiento && (
                   <button type="button" className="text-xs font-medium text-[#5E7165] hover:text-[#286F50] px-2 py-1.5 underline" onClick={() => abrir("rendimiento", c)}>
                     Interés manual
@@ -331,6 +392,37 @@ export function AccountsSection({
         </p>
       )}
 
+      {cuentasArchivadas.length > 0 && (
+        <details className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-4">
+          <summary className="text-xs font-semibold text-[#5E7165] cursor-pointer">
+            Cuentas cerradas ({cuentasArchivadas.length})
+          </summary>
+          <div className="mt-3 divide-y divide-[#DCE4DB]">
+            {cuentasArchivadas.map(c => (
+              <div key={c.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                <div>
+                  <p className="font-semibold text-[#1C3028]">
+                    {c.nombre}{c.banco ? ` · ${c.banco}` : ""}
+                  </p>
+                  <p className="text-[#5E7165]">
+                    Saldo final: <span className="money-value">{formatearMonto(c.saldo)}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={restaurandoCuentaId === c.id}
+                  onClick={() => manejarRestaurarCuenta(c)}
+                  className="finance-action !min-h-9 !py-1.5 !text-xs"
+                >
+                  {restaurandoCuentaId === c.id ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}
+                  Reactivar
+                </button>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+
       <ChangeHistory onCambio={onCambio} />
 
       {modo && (
@@ -342,6 +434,73 @@ export function AccountsSection({
           onCerrar={() => setModo(null)}
           onCambio={onCambio}
         />
+      )}
+
+      {cuentaACerrar && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#14251D]/45 backdrop-blur-sm p-0 sm:p-4"
+          onClick={e => { if (e.target === e.currentTarget && !cerrandoCuenta) setCuentaACerrar(null); }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="cerrar-cuenta-titulo"
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 border border-[#DCE4DB] shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="cerrar-cuenta-titulo" className="text-base font-bold text-[#1C3028]">
+                  Cerrar cuenta “{cuentaACerrar.nombre}”
+                </h3>
+                <p className="text-xs text-[#5E7165] mt-1 leading-relaxed">
+                  Si la cuenta no tiene movimientos se eliminará por completo. Si tiene historial, se archivará para conservar tus reportes anteriores y dejará de aparecer en tus cuentas activas.
+                </p>
+              </div>
+              <button type="button" disabled={cerrandoCuenta} aria-label="Cerrar" onClick={() => setCuentaACerrar(null)}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {Math.abs(cuentaACerrar.saldo) >= 0.01 && (
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-50 p-3.5 space-y-2.5 text-xs">
+                <p className="font-semibold text-[#A66E31]">
+                  Esta cuenta aún tiene un saldo de <span className="money-value">{formatearMonto(cuentaACerrar.saldo)}</span>.
+                </p>
+                <p className="text-[#6E5324]">
+                  Si transferiste ese dinero a otra cuenta, registra primero el traspaso. Si prefieres cerrarla ya, podemos dejarla en $0.00 para que no siga sumando a tu saldo disponible.
+                </p>
+                <label className="flex items-center gap-2 font-semibold text-[#1C3028] pt-1">
+                  <input
+                    type="checkbox"
+                    checked={conciliarAlCerrar}
+                    onChange={e => setConciliarAlCerrar(e.target.checked)}
+                  />
+                  Conciliar saldo a $0.00 al cerrar
+                </label>
+              </div>
+            )}
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={cerrandoCuenta}
+                onClick={() => setCuentaACerrar(null)}
+                className="finance-action flex-1"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={cerrandoCuenta}
+                onClick={confirmarCerrarCuenta}
+                className="finance-action-primary !bg-[#AA524A] !border-[#AA524A] hover:!bg-[#914039] flex-1"
+              >
+                {cerrandoCuenta ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                {cerrandoCuenta ? "Cerrando…" : "Sí, cerrar cuenta"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <ConfirmDialog

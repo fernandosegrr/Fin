@@ -82,5 +82,39 @@ test("las migraciones protegen propietarios, aplican lotes atómicos y permiten 
     const filtros = ["Edición", "todos", "todos", principal, cat, "egreso", "2026-11-05", "2026-11-05", false, 0, 50];
     assert.equal((await buscar(filtros)).rows[0].r.total, 1);
     assert.equal((await buscar([...filtros.slice(0, 7), "2026-11-04", false, 0, 50])).rows[0].r.total, 0);
+
+    // Tarjetas de crédito: RLS, gastos sin afectar débito, pagos reduciendo saldo y MSI
+    const cardId = (await db.query<{ id: string }>(
+      "insert into credit_cards(user_id,name,credit_limit,closing_day,due_day,last_four) values($1,'Nu Crédito',15000,15,5,'4321') returning id",
+      [user],
+    )).rows[0].id;
+    const catPago = crypto.randomUUID();
+    await db.query("insert into categorias(id,user_id,nombre,tipo,grupo,naturaleza) values($1,$2,'Pago a tarjeta','egreso','variable','credit_card_payment')", [catPago, user]);
+    const txTarjeta = (await db.query<{ id: string; cuenta_id: string | null; metodo_pago: string }>(
+      "insert into transacciones(user_id,categoria_id,credit_card_id,naturaleza,monto,fecha,descripcion,installments_total,installment_number) values($1,$2,$3,'egreso',1200,'2026-11-10','Laptop',6,1) returning id,cuenta_id,metodo_pago",
+      [user, cat, cardId],
+    )).rows[0];
+    assert.equal(txTarjeta.cuenta_id, null);
+    assert.equal(txTarjeta.metodo_pago, "credito");
+    assert.equal(Number((await db.query<{ b: string }>("select current_balance b from credit_cards where id=$1", [cardId])).rows[0].b), 1200);
+    await db.query(
+      "insert into transacciones(user_id,categoria_id,cuenta_id,credit_card_id,naturaleza,monto,fecha,descripcion) values($1,$2,$3,$4,'credit_card_payment',500,'2026-11-20','Pago parcial')",
+      [user, catPago, principal, cardId],
+    );
+    assert.equal(Number((await db.query<{ b: string }>("select current_balance b from credit_cards where id=$1", [cardId])).rows[0].b), 700);
+    // Eliminar lógicamente la compra recalcula el saldo automáticamente
+    await db.query("update transacciones set eliminado_en=now() where id=$1", [txTarjeta.id]);
+    assert.equal(Number((await db.query<{ b: string }>("select current_balance b from credit_cards where id=$1", [cardId])).rows[0].b), -500);
+    // Restaurar vuelve a 700
+    await db.query("update transacciones set eliminado_en=null where id=$1", [txTarjeta.id]);
+    assert.equal(Number((await db.query<{ b: string }>("select current_balance b from credit_cards where id=$1", [cardId])).rows[0].b), 700);
+    // MSI inválido es rechazado
+    await assert.rejects(
+      db.query("insert into transacciones(user_id,categoria_id,credit_card_id,naturaleza,monto,installments_total,installment_number) values($1,$2,$3,'egreso',100,6,7)", [user, cat, cardId]),
+      /transacciones_msi_valido/,
+    );
+    // Saldo histórico de débito/efectivo NO descuenta el gasto de tarjeta (1200), sí descuenta el pago (500) + tx previa (10)
+    const hist = (await db.query<{ efectivo: string; tarjeta: string }>("select efectivo,tarjeta from calcular_saldo_historico('2026-12-01')")).rows[0];
+    assert.equal(Number(hist.tarjeta), -510);
   } finally { await db.close(); }
 });

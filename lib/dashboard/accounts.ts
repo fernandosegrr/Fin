@@ -185,3 +185,100 @@ export async function ajustarSaldoCuenta(cuentaId: string, saldoObjetivo: number
   if (error) throw errorDeBaseDatos(error);
   return { diferencia };
 }
+
+/**
+ * Cierra o elimina una cuenta financiera.
+ * - Si no tiene movimientos ni traspasos (y no es cuenta base del sistema), la borra permanentemente.
+ * - Si tiene historial, la archiva (`archivada = true`) para conservar reportes y auditoría,
+ *   desactivando sus rendimientos automáticos y ofreciendo conciliar su saldo a $0 antes de cerrarla.
+ */
+export async function eliminarCuenta(
+  cuentaId: string,
+  opciones?: { conciliarACero?: boolean },
+): Promise<{ modo: "eliminada" | "archivada"; ajuste?: number }> {
+  if (!cuentaId) throw new Error("Cuenta inválida.");
+  const cuenta = await exigirCuenta(cuentaId);
+  const todas = await obtenerCuentas();
+  const otrasActivas = todas.filter(c => !c.archivada && c.id !== cuenta.id);
+  if (otrasActivas.length === 0) {
+    throw new Error("Debes conservar al menos una cuenta activa.");
+  }
+
+  let ajuste = 0;
+  if (opciones?.conciliarACero) {
+    const res = await ajustarSaldoCuenta(cuenta.id, 0, `Cierre de cuenta ${cuenta.nombre}`);
+    ajuste = res.diferencia;
+  }
+
+  const db = await createClient();
+  const user = await exigirUsuario(db);
+
+  const [txRef, trRef] = await Promise.all([
+    db
+      .from("transacciones")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .or(`cuenta_id.eq.${cuenta.id},cuenta_destino_id.eq.${cuenta.id}`),
+    db
+      .from("transferencias")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .or(`cuenta_origen_id.eq.${cuenta.id},cuenta_destino_id.eq.${cuenta.id}`),
+  ]);
+  if (txRef.error) throw errorDeBaseDatos(txRef.error);
+  if (trRef.error) throw errorDeBaseDatos(trRef.error);
+
+  // Si alguna meta apuntaba a esta cuenta, desvincularla para no dejar referencias rotas.
+  const desvincularMeta = await db
+    .from("metas_ahorro")
+    .update({ cuenta_id: null })
+    .eq("user_id", user.id)
+    .eq("cuenta_id", cuenta.id);
+  if (desvincularMeta.error) throw errorDeBaseDatos(desvincularMeta.error);
+
+  const tieneHistorial = (txRef.count ?? 0) > 0 || (trRef.count ?? 0) > 0;
+  const esBaseSistema = cuenta.codigo === "efectivo" || cuenta.codigo === "principal";
+
+  if (!tieneHistorial && !esBaseSistema) {
+    const { error } = await db
+      .from("cuentas_financieras")
+      .delete()
+      .eq("id", cuenta.id)
+      .eq("user_id", user.id);
+    if (error) throw errorDeBaseDatos(error);
+    return { modo: "eliminada" };
+  }
+
+  const { error } = await db
+    .from("cuentas_financieras")
+    .update({ archivada: true, rendimiento_automatico: false })
+    .eq("id", cuenta.id)
+    .eq("user_id", user.id);
+  if (error) {
+    if (error.code === "42703" || /rendimiento_automatico/i.test(error.message)) {
+      const fallback = await db
+        .from("cuentas_financieras")
+        .update({ archivada: true })
+        .eq("id", cuenta.id)
+        .eq("user_id", user.id);
+      if (fallback.error) throw errorDeBaseDatos(fallback.error);
+    } else {
+      throw errorDeBaseDatos(error);
+    }
+  }
+  return { modo: "archivada", ajuste };
+}
+
+export async function restaurarCuenta(cuentaId: string): Promise<void> {
+  if (!cuentaId) throw new Error("Cuenta inválida.");
+  const db = await createClient();
+  const user = await exigirUsuario(db);
+  const { data, error } = await db
+    .from("cuentas_financieras")
+    .update({ archivada: false })
+    .eq("id", cuentaId)
+    .eq("user_id", user.id)
+    .select("id");
+  if (error) throw errorDeBaseDatos(error);
+  if (!data?.length) throw new Error("No se encontró la cuenta que quieres reactivar.");
+}

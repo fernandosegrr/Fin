@@ -1,10 +1,12 @@
 import { errorDeBaseDatos } from "@/lib/dashboard/errors";
 import { createClient } from "@/lib/supabase/server";
 import { rangoDelMes } from "@/lib/dates";
-import { esMetodoPago, fechaOHoy, exigirUsuario, exigirCategoriaDelUsuario, exigirClienteDelUsuario } from "@/lib/dashboard/shared";
+import { esMetodoPagoTransaccion, fechaOHoy, exigirUsuario, exigirCategoriaDelUsuario, exigirClienteDelUsuario } from "@/lib/dashboard/shared";
 import { montoPositivo } from "@/lib/dashboard/validation";
-import type { MetodoPago } from "@/lib/types";
+import type { MetodoPagoTransaccion } from "@/lib/types";
 import { exigirCuenta } from "./accounts";
+import { exigirTarjetaCredito } from "./credit-cards";
+import { dividirEnMensualidades } from "@/lib/finance/credit-cards";
 import { NATURALEZAS, type NaturalezaMovimiento } from "@/lib/finance/types";
 
 // TRANSACCIONES
@@ -14,7 +16,7 @@ export interface NuevaTransaccion {
   categoria_id: string;
   monto: number;
   descripcion: string | null;
-  metodo_pago?: MetodoPago;
+  metodo_pago?: MetodoPagoTransaccion;
   fecha?: string;
   /** Suscripción/gasto recurrente que originó este cobro, si aplica. */
   gasto_recurrente_id?: string | null;
@@ -22,6 +24,8 @@ export interface NuevaTransaccion {
   naturaleza?: NaturalezaMovimiento;
   cuenta_id?: string | null;
   cuenta_destino_id?: string | null;
+  credit_card_id?: string | null;
+  installments_total?: number | null;
   etiquetas?: string[];
   requiere_revision?: boolean;
   motivo_revision?: string | null;
@@ -38,19 +42,33 @@ export async function crearTransaccion(input: NuevaTransaccion): Promise<{ id: s
   const monto = montoPositivo(input.monto);
   const supabase = await createClient();
   const user = await exigirUsuario(supabase);
-  const [cuenta, categoria] = await Promise.all([
+  const [cuenta, tarjeta, categoria] = await Promise.all([
     input.cuenta_id ? exigirCuenta(input.cuenta_id) : null,
+    input.credit_card_id ? exigirTarjetaCredito(input.credit_card_id) : null,
     exigirCategoriaDelUsuario(supabase, input.categoria_id),
     input.cliente_id ? exigirClienteDelUsuario(supabase, input.cliente_id) : null,
   ]);
-  const metodoPago = cuenta?.metodo_pago ?? input.metodo_pago ?? "tarjeta";
-  if (!esMetodoPago(metodoPago)) {
-    throw new Error("El método de pago no es válido.");
-  }
   if (categoria.archivada) throw new Error("Esta categoría fue archivada. Actualiza la lista y elige una categoría activa.");
   const naturaleza = input.naturaleza ?? categoria.naturaleza ?? categoria.tipo;
   if (categoria.naturaleza === "traspaso" && naturaleza !== "traspaso") throw new Error("El ahorro se registra como traspaso. Selecciona una cuenta de destino.");
   if (!(NATURALEZAS as readonly string[]).includes(naturaleza)) throw new Error("El tipo de movimiento no es válido.");
+
+  const esPagoTarjeta = naturaleza === "credit_card_payment";
+  const esCargoTarjeta = Boolean(tarjeta) && !esPagoTarjeta;
+  if (esPagoTarjeta) {
+    if (!tarjeta) throw new Error("Selecciona la tarjeta de crédito que estás pagando.");
+    if (!cuenta) throw new Error("Selecciona la cuenta desde donde pagas la tarjeta.");
+  }
+  if (esCargoTarjeta && !["egreso", "reembolso", "egreso_pendiente"].includes(naturaleza)) {
+    throw new Error("En una tarjeta de crédito solo puedes registrar gastos, reembolsos o pagos.");
+  }
+
+  const metodoPago: MetodoPagoTransaccion = esCargoTarjeta
+    ? "credito"
+    : (cuenta?.metodo_pago ?? input.metodo_pago ?? "tarjeta");
+  if (!esMetodoPagoTransaccion(metodoPago)) {
+    throw new Error("El método de pago no es válido.");
+  }
   if (naturaleza === "traspaso") {
     if (!input.cuenta_destino_id || input.cuenta_destino_id === cuenta?.id) throw new Error("Selecciona otra cuenta de destino.");
     await exigirCuenta(input.cuenta_destino_id);
@@ -68,7 +86,56 @@ export async function crearTransaccion(input: NuevaTransaccion): Promise<{ id: s
     if (existente.data?.length) throw new Error("Este pago recurrente ya está registrado en ese mes.");
   }
 
-  const { data: creada, error } = await supabase.from("transacciones").insert({
+  const etiquetasLimpias = (input.etiquetas ?? []).map(x => x.trim()).filter(Boolean).slice(0, 12);
+  const cuotasMsi = input.installments_total && input.installments_total >= 2
+    ? (() => {
+        if (!esCargoTarjeta || naturaleza !== "egreso") {
+          throw new Error("Los meses sin intereses (MSI) solo aplican a gastos con tarjeta de crédito.");
+        }
+        return dividirEnMensualidades(monto, input.installments_total, fecha);
+      })()
+    : null;
+
+  if (cuotasMsi) {
+    const grupoId = crypto.randomUUID();
+    const filas = cuotasMsi.map((cuota, idx) => ({
+      user_id: user.id,
+      categoria_id: input.categoria_id,
+      monto: cuota.monto,
+      fecha: cuota.fecha,
+      descripcion: input.descripcion?.trim() || null,
+      metodo_pago: "credito" as const,
+      gasto_recurrente_id: null,
+      cliente_id: null,
+      naturaleza,
+      cuenta_id: null,
+      cuenta_destino_id: null,
+      credit_card_id: tarjeta!.id,
+      installments_total: cuota.installments_total,
+      installment_number: cuota.installment_number,
+      installment_group_id: grupoId,
+      etiquetas: etiquetasLimpias,
+      requiere_revision: input.requiere_revision ?? false,
+      motivo_revision: input.requiere_revision ? input.motivo_revision?.trim() || "Concepto por precisar" : null,
+      clave_solicitud: idx === 0 ? (input.clave_solicitud ?? null) : null,
+      interes_bruto: null,
+      impuesto_retenido: null,
+      movimiento_relacionado_id: null,
+    }));
+
+    const { data: creadas, error } = await supabase.from("transacciones").insert(filas).select("id");
+    let id = creadas?.[0]?.id as string | undefined;
+    if (error) {
+      const repetida = error.code === "23505" && input.clave_solicitud
+        ? await supabase.from("transacciones").select("id").eq("user_id", user.id).eq("clave_solicitud", input.clave_solicitud).maybeSingle()
+        : null;
+      if (!repetida?.data) throw errorDeBaseDatos(error);
+      id = repetida.data.id as string;
+    }
+    return { id: id! };
+  }
+
+  const filaInsert: Record<string, unknown> = {
     user_id: user.id,
     categoria_id: input.categoria_id,
     monto,
@@ -77,16 +144,22 @@ export async function crearTransaccion(input: NuevaTransaccion): Promise<{ id: s
     metodo_pago: metodoPago,
     gasto_recurrente_id: input.gasto_recurrente_id ?? null,
     cliente_id: input.cliente_id ?? null,
-    naturaleza, cuenta_id: input.cuenta_id ?? null,
+    naturaleza,
+    cuenta_id: esCargoTarjeta ? null : (input.cuenta_id ?? null),
     cuenta_destino_id: naturaleza === "traspaso" ? input.cuenta_destino_id : null,
-    etiquetas: (input.etiquetas ?? []).map(x => x.trim()).filter(Boolean).slice(0, 12),
+    etiquetas: etiquetasLimpias,
     requiere_revision: input.requiere_revision ?? false,
     motivo_revision: input.requiere_revision ? input.motivo_revision?.trim() || "Concepto por precisar" : null,
     clave_solicitud: input.clave_solicitud ?? null,
     interes_bruto: naturaleza === "rendimiento" ? input.interes_bruto ?? null : null,
     impuesto_retenido: naturaleza === "rendimiento" ? input.impuesto_retenido ?? null : null,
     movimiento_relacionado_id: input.movimiento_relacionado_id ?? null,
-  }).select("id").single();
+  };
+  if (tarjeta) {
+    filaInsert.credit_card_id = tarjeta.id;
+  }
+
+  const { data: creada, error } = await supabase.from("transacciones").insert(filaInsert).select("id").single();
 
   let id = creada?.id as string | undefined;
   if (error) {
@@ -102,12 +175,13 @@ export interface ActualizarTransaccionInput {
   categoria_id: string;
   monto: number;
   descripcion: string | null;
-  metodo_pago?: MetodoPago;
+  metodo_pago?: MetodoPagoTransaccion;
   fecha?: string;
   cliente_id?: string | null;
   naturaleza?: NaturalezaMovimiento;
   cuenta_id?: string | null;
   cuenta_destino_id?: string | null;
+  credit_card_id?: string | null;
   etiquetas?: string[];
   requiere_revision?: boolean;
   motivo_revision?: string | null;
@@ -125,17 +199,28 @@ export async function actualizarTransaccion(
   const monto = montoPositivo(input.monto);
   const supabase = await createClient();
   const user = await exigirUsuario(supabase);
-  const [cuenta, categoria, anterior] = await Promise.all([
+  const [cuenta, tarjeta, categoria, anterior] = await Promise.all([
     input.cuenta_id ? exigirCuenta(input.cuenta_id) : null,
+    input.credit_card_id ? exigirTarjetaCredito(input.credit_card_id) : null,
     exigirCategoriaDelUsuario(supabase, input.categoria_id),
-    supabase.from("transacciones").select("id, categoria_id, naturaleza, metodo_pago, cuenta_id, cuenta_destino_id").eq("id", id).eq("user_id", user.id).is("eliminado_en", null).maybeSingle(),
+    supabase.from("transacciones").select("id, categoria_id, naturaleza, metodo_pago, cuenta_id, cuenta_destino_id, credit_card_id").eq("id", id).eq("user_id", user.id).is("eliminado_en", null).maybeSingle(),
   ]);
   if (anterior.error) throw errorDeBaseDatos(anterior.error);
   if (!anterior.data) throw new Error("El movimiento no existe o ya fue eliminado.");
-  const metodoPago = cuenta?.metodo_pago ?? input.metodo_pago ?? anterior.data.metodo_pago;
-  if (!esMetodoPago(metodoPago)) throw new Error("El método de pago no es válido.");
+
   const naturaleza = input.naturaleza ?? (anterior.data.categoria_id === categoria.id ? anterior.data.naturaleza : categoria.naturaleza ?? categoria.tipo);
   if (!(NATURALEZAS as readonly string[]).includes(naturaleza)) throw new Error("El tipo de movimiento no es válido.");
+
+  const creditCardIdFinal = input.credit_card_id !== undefined ? (input.credit_card_id || null) : (anterior.data.credit_card_id ?? null);
+  const esPagoTarjeta = naturaleza === "credit_card_payment";
+  const esCargoTarjeta = Boolean(creditCardIdFinal) && !esPagoTarjeta;
+  if (esPagoTarjeta && !creditCardIdFinal) throw new Error("Selecciona la tarjeta de crédito del pago.");
+
+  const metodoPago: MetodoPagoTransaccion = esCargoTarjeta
+    ? "credito"
+    : (cuenta?.metodo_pago ?? input.metodo_pago ?? anterior.data.metodo_pago);
+  if (!esMetodoPagoTransaccion(metodoPago)) throw new Error("El método de pago no es válido.");
+
   const destino = input.cuenta_destino_id ?? anterior.data.cuenta_destino_id;
   if (naturaleza === "traspaso") {
     if (!destino || destino === (cuenta?.id ?? anterior.data.cuenta_id)) throw new Error("Selecciona otra cuenta de destino.");
@@ -146,37 +231,39 @@ export async function actualizarTransaccion(
   }
 
   // Cambiar solo el método debe mover también el dinero de cuenta; si no, el saldo sigue en la anterior.
-  let cuentaId = input.cuenta_id || undefined;
-  if (!cuentaId && input.metodo_pago && input.metodo_pago !== anterior.data.metodo_pago) {
+  let cuentaId: string | null | undefined = esCargoTarjeta ? null : (input.cuenta_id || undefined);
+  if (!esCargoTarjeta && !cuentaId && (input.metodo_pago && input.metodo_pago !== anterior.data.metodo_pago || (!anterior.data.cuenta_id && !esCargoTarjeta))) {
     const porMetodo = await supabase.from("cuentas_financieras").select("id").eq("user_id", user.id).eq("codigo", metodoPago === "efectivo" ? "efectivo" : "principal").maybeSingle();
     if (porMetodo.error) throw errorDeBaseDatos(porMetodo.error);
     cuentaId = porMetodo.data?.id;
   }
 
+  const updatePayload: Record<string, unknown> = {
+    categoria_id: input.categoria_id,
+    monto,
+    descripcion: input.descripcion?.trim() || null,
+    metodo_pago: metodoPago,
+    naturaleza,
+    ...(cuentaId !== undefined ? { cuenta_id: cuentaId } : {}),
+    cuenta_destino_id: naturaleza === "traspaso" ? destino : null,
+    ...(input.credit_card_id !== undefined ? { credit_card_id: tarjeta?.id ?? null } : {}),
+    ...(input.interes_bruto !== undefined || naturaleza !== "rendimiento" ? { interes_bruto: naturaleza === "rendimiento" ? input.interes_bruto : null } : {}),
+    ...(input.impuesto_retenido !== undefined || naturaleza !== "rendimiento" ? { impuesto_retenido: naturaleza === "rendimiento" ? input.impuesto_retenido : null } : {}),
+    ...(input.movimiento_relacionado_id !== undefined ? { movimiento_relacionado_id: input.movimiento_relacionado_id } : {}),
+    ...(input.etiquetas ? { etiquetas: input.etiquetas.map(x => x.trim()).filter(Boolean).slice(0, 12) } : {}),
+    ...(input.requiere_revision !== undefined ? { requiere_revision: input.requiere_revision, motivo_revision: input.requiere_revision ? input.motivo_revision || "Concepto por precisar" : null } : {}),
+    cliente_id: categoria.tipo === "ingreso" ? (input.cliente_id ?? null) : null,
+    ...(naturaleza !== "egreso" ? { gasto_recurrente_id: null } : {}),
+    ...(input.fecha ? { fecha: fechaOHoy(input.fecha) } : {}),
+  };
+
   const { error } = await supabase
     .from("transacciones")
-    .update({
-      categoria_id: input.categoria_id,
-      monto,
-      descripcion: input.descripcion?.trim() || null,
-      metodo_pago: metodoPago,
-      naturaleza,
-      ...(cuentaId ? { cuenta_id: cuentaId } : {}),
-      cuenta_destino_id: naturaleza === "traspaso" ? destino : null,
-      ...(input.interes_bruto !== undefined || naturaleza !== "rendimiento" ? { interes_bruto: naturaleza === "rendimiento" ? input.interes_bruto : null } : {}),
-      ...(input.impuesto_retenido !== undefined || naturaleza !== "rendimiento" ? { impuesto_retenido: naturaleza === "rendimiento" ? input.impuesto_retenido : null } : {}),
-      ...(input.movimiento_relacionado_id !== undefined ? { movimiento_relacionado_id: input.movimiento_relacionado_id } : {}),
-      ...(input.etiquetas ? { etiquetas: input.etiquetas.map(x => x.trim()).filter(Boolean).slice(0, 12) } : {}),
-      ...(input.requiere_revision !== undefined ? { requiere_revision: input.requiere_revision, motivo_revision: input.requiere_revision ? input.motivo_revision || "Concepto por precisar" : null } : {}),
-      cliente_id: categoria.tipo === "ingreso" ? (input.cliente_id ?? null) : null,
-      ...(naturaleza !== "egreso" ? { gasto_recurrente_id: null } : {}),
-      ...(input.fecha ? { fecha: fechaOHoy(input.fecha) } : {}),
-    })
+    .update(updatePayload)
     .eq("id", id)
     .eq("user_id", user.id);
 
   if (error) throw errorDeBaseDatos(error);
-
 }
 
 export async function eliminarTransaccion(id: string): Promise<void> {

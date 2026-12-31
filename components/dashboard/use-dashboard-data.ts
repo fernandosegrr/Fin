@@ -166,7 +166,7 @@ export function useDashboardData(initial: DashboardInitialData) {
   const registrarMovimiento = useCallback<RegistrarMovimiento>(async (nuevo, { categoria, cliente }) => {
     const fecha = nuevo.fecha ?? hoyISOEnMexico();
     const naturaleza = nuevo.naturaleza ?? categoria.naturaleza ?? categoria.tipo;
-    if (!sePuedeAdelantar(naturaleza)) return crearTransaccion(nuevo);
+    if (!sePuedeAdelantar(naturaleza, nuevo.credit_card_id, nuevo.installments_total)) return crearTransaccion(nuevo);
     const clave = nuevo.clave_solicitud;
     const fila = filaProvisional({ ...nuevo, fecha }, categoria, cliente);
     setEnCurso(lista => [...lista.filter(f => f.clave_solicitud !== clave), fila]);

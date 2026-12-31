@@ -14,6 +14,7 @@ export type { PresupuestoEntrada, ResultadoCopiaPresupuestos } from "@/lib/dashb
 export type { NuevoGastoRecurrente, ResultadoAjusteSaldo } from "@/lib/dashboard/recurring";
 export type { ResultadoMetaAhorro } from "@/lib/dashboard/goals";
 export type { DatosDashboard } from "@/lib/dashboard/dashboard";
+export type { GuardarTarjetaCreditoInput, PagarTarjetaCreditoInput } from "@/lib/dashboard/credit-cards";
 
 function accion<A extends unknown[], T>(invocar: (...args: A) => Promise<RespuestaAccion<T>>) {
   return async (...args: A): Promise<T> => {
@@ -38,6 +39,13 @@ export const alternarRendimientoAutomatico = accion(servidor.alternarRendimiento
 export const sincronizarRendimientos = accion(servidor.sincronizarRendimientos);
 export const registrarRendimiento = accion(servidor.registrarRendimiento);
 export const ajustarSaldoCuenta = accion(servidor.ajustarSaldoCuenta);
+export const eliminarCuenta = accion(servidor.eliminarCuenta);
+export const restaurarCuenta = accion(servidor.restaurarCuenta);
+export const obtenerTarjetasCredito = accion(servidor.obtenerTarjetasCredito);
+export const guardarTarjetaCredito = accion(servidor.guardarTarjetaCredito);
+export const eliminarTarjetaCredito = accion(servidor.eliminarTarjetaCredito);
+export const restaurarTarjetaCredito = accion(servidor.restaurarTarjetaCredito);
+export const pagarTarjetaCredito = accion(servidor.pagarTarjetaCredito);
 export const restaurarTransferencia = accion(servidor.restaurarTransferencia);
 export const obtenerCambiosFinancieros = accion(servidor.obtenerCambiosFinancieros);
 export const revertirLoteFinanciero = accion(servidor.revertirLoteFinanciero);

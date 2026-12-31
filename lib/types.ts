@@ -1,6 +1,7 @@
 export type TipoCategoria = "ingreso" | "egreso";
 export type GrupoCategoria = "fijo" | "variable";
 export type MetodoPago = "efectivo" | "tarjeta";
+export type MetodoPagoTransaccion = MetodoPago | "credito";
 
 export interface Categoria {
   id: string;
@@ -21,7 +22,7 @@ export interface Transaccion {
   monto: number;
   fecha: string; // 'YYYY-MM-DD'
   descripcion: string | null;
-  metodo_pago?: MetodoPago;
+  metodo_pago?: MetodoPagoTransaccion;
   /** Suscripción/gasto recurrente que generó esta transacción, si aplica. */
   gasto_recurrente_id?: string | null;
   cliente_id?: string | null;
@@ -29,6 +30,10 @@ export interface Transaccion {
   naturaleza?: import("./finance/types").NaturalezaMovimiento | null;
   cuenta_id?: string | null;
   cuenta_destino_id?: string | null;
+  credit_card_id?: string | null;
+  installments_total?: number | null;
+  installment_number?: number | null;
+  installment_group_id?: string | null;
   etiquetas?: string[];
   requiere_revision?: boolean;
   motivo_revision?: string | null;
@@ -74,6 +79,7 @@ export interface Transferencia {
 export interface TransaccionConCategoria extends Transaccion {
   categoria: Pick<Categoria, "id" | "nombre" | "tipo" | "grupo"> | null;
   cliente?: Pick<Cliente, "id" | "nombre"> | null;
+  credit_card?: { id: string; name: string; last_four: string | null; color: string } | null;
 }
 
 export interface Presupuesto {

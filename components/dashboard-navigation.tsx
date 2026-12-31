@@ -25,7 +25,7 @@ export const sections: readonly NavigationSection[] = [
     id: "cuentas",
     label: "Cuentas",
     shortLabel: "Cuentas",
-    description: "Saldos, rendimientos automáticos, traspasos y meta.",
+    description: "Saldos, tarjetas de crédito, rendimientos y meta.",
     icon: Wallet,
   },
   {

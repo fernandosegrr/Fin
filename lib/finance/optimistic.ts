@@ -36,8 +36,13 @@ export function filaProvisional(nuevo: NuevaTransaccion & { clave_solicitud: str
   };
 }
 
-/** Solo gastos e ingresos normales: préstamos, traspasos y rendimientos dependen de otras filas del libro. */
-export function sePuedeAdelantar(naturaleza: string | null | undefined): boolean {
+/** Solo gastos e ingresos normales en cuentas líquidas: crédito, MSI, préstamos, traspasos y rendimientos pasan directo al servidor. */
+export function sePuedeAdelantar(
+  naturaleza: string | null | undefined,
+  creditCardId?: string | null,
+  installmentsTotal?: number | null,
+): boolean {
+  if (creditCardId || installmentsTotal) return false;
   return naturaleza === "egreso" || naturaleza === "ingreso";
 }
 

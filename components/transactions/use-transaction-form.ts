@@ -54,7 +54,7 @@ export function useTransactionForm({ categorias, abierto, transaccionEditar, onC
       setMontoTexto(String(transaccionEditar.monto));
       setCategoriaId(transaccionEditar.categoria_id);
       setDescripcion(transaccionEditar.descripcion || "");
-      setMetodoPago(transaccionEditar.metodo_pago || "tarjeta");
+      setMetodoPago(transaccionEditar.metodo_pago === "efectivo" ? "efectivo" : "tarjeta");
       setFecha(transaccionEditar.fecha || "");
       setClienteId(transaccionEditar.cliente_id || transaccionEditar.cliente?.id || "");
       setClienteNuevo("");

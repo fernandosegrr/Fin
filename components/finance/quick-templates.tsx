@@ -236,8 +236,10 @@ export function QuickTemplates({
     <>
       <section className="finance-card p-4 sm:p-5" aria-label="Accesos rápidos">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <Zap size={16} className="text-[#286F50] shrink-0" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="home-card-icon" aria-hidden="true">
+              <Zap size={16} />
+            </span>
             <h2 className="text-sm font-semibold text-[#1C3028] truncate">
               {plantillas.length > 0 ? "Accesos rápidos" : "Registra en 1 toque"}
             </h2>
@@ -245,7 +247,7 @@ export function QuickTemplates({
           <button
             type="button"
             onClick={() => abrirCrear()}
-            className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-[#286F50] hover:underline shrink-0"
+            className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-[#286F50] hover:bg-[#E7F1E8] transition-colors shrink-0"
           >
             <Plus size={14} /> Nuevo atajo
           </button>
@@ -263,7 +265,7 @@ export function QuickTemplates({
               return (
                 <div
                   key={p.id}
-                  className="inline-flex items-center rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] overflow-hidden"
+                  className="quick-chip"
                 >
                   <button
                     type="button"
@@ -272,7 +274,15 @@ export function QuickTemplates({
                     title={p.monto ? `Registrar ${p.nombre} ahora` : `Abrir formulario con ${p.nombre}`}
                     className="flex min-h-11 items-center gap-2 px-3 py-2 text-xs font-medium text-[#1C3028] hover:bg-[#E7F1E8] transition-colors disabled:opacity-50"
                   >
-                    {cargando ? <Loader2 size={13} className="animate-spin text-[#286F50]" /> : null}
+                    {cargando ? (
+                      <Loader2 size={13} className="animate-spin text-[#286F50]" />
+                    ) : (
+                      <span
+                        className="quick-chip-dot"
+                        style={{ backgroundColor: p.tipo === "ingreso" ? "var(--accent)" : "var(--warning)" }}
+                        aria-hidden="true"
+                      />
+                    )}
                     <span className="truncate max-w-[140px]">{p.nombre}</span>
                     {p.monto ? (
                       <span className={`font-semibold tabular-nums money-value ${p.tipo === "ingreso" ? "text-[#286F50]" : "text-[#5E7165]"}`}>
@@ -296,7 +306,7 @@ export function QuickTemplates({
                         paraQuien: p.paraQuien,
                       })
                     }
-                    className="flex min-h-11 min-w-11 items-center justify-center border-l border-[#DCE4DB] text-[#5E7165] hover:text-[#286F50] hover:bg-[#E7F1E8]"
+                    className="flex min-h-11 min-w-11 items-center justify-center border-l border-[#DCE4DB] text-[#5E7165] hover:text-[#286F50] hover:bg-[#E7F1E8] transition-colors"
                   >
                     <Pencil size={14} />
                   </button>
@@ -306,7 +316,7 @@ export function QuickTemplates({
                       aria-label={`Quitar atajo ${p.nombre}`}
                       title="Quitar atajo"
                       onClick={() => persistir(plantillas.filter(x => x.id !== p.id))}
-                      className="flex min-h-11 min-w-11 items-center justify-center border-l border-[#DCE4DB] text-[#5E7165] hover:text-[#AA524A] hover:bg-[#FCF0ED]"
+                      className="flex min-h-11 min-w-11 items-center justify-center border-l border-[#DCE4DB] text-[#5E7165] hover:text-[#AA524A] hover:bg-[#FCF0ED] transition-colors"
                     >
                       <Trash2 size={14} />
                     </button>

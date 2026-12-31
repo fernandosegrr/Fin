@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowRight, CalendarClock } from "lucide-react";
+import type { CSSProperties } from "react";
+import { ArrowRight, BarChart3, CalendarClock } from "lucide-react";
 import { formatearFechaCorta } from "@/lib/dates";
 import { formatearMonto } from "@/lib/format";
 import { cuandoVence, type PagoProximo, type proximosPagos } from "@/lib/finance/upcoming";
@@ -21,7 +22,12 @@ export function UpcomingPayments({ pagos, disponible, hayRecurrentes, onVerPagos
   return (
     <section className="finance-card home-card" aria-labelledby="proximos-pagos-titulo">
       <div className="home-card-heading">
-        <h2 id="proximos-pagos-titulo">Próximos pagos</h2>
+        <div className="home-card-title">
+          <span className="home-card-icon" aria-hidden="true">
+            <CalendarClock size={16} />
+          </span>
+          <h2 id="proximos-pagos-titulo">Próximos pagos</h2>
+        </div>
         {pagos.pendiente > 0 && <p>Este mes faltan <strong className="money-value">{formatearMonto(pagos.pendiente)}</strong></p>}
       </div>
 
@@ -34,11 +40,17 @@ export function UpcomingPayments({ pagos, disponible, hayRecurrentes, onVerPagos
         <ul className="home-list">
           {lista.map(p => (
             <li key={`${p.id}-${p.fecha}`}>
-              <div className="min-w-0">
-                <p className="home-list-title">{p.nombre}</p>
-                <p className={p.dias < 0 ? "is-danger" : p.dias <= 3 ? "is-warning" : ""}>
-                  {cuandoVence(p.dias)} · {formatearFechaCorta(p.fecha)}
-                </p>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className={`home-urgency-dot ${p.dias < 0 ? "is-danger" : p.dias <= 3 ? "is-warning" : ""}`}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="home-list-title">{p.nombre}</p>
+                  <p className={p.dias < 0 ? "is-danger" : p.dias <= 3 ? "is-warning" : ""}>
+                    {cuandoVence(p.dias)} · {formatearFechaCorta(p.fecha)}
+                  </p>
+                </div>
               </div>
               <strong className="money-value">{formatearMonto(p.monto)}</strong>
             </li>
@@ -72,23 +84,38 @@ export function TopCategories({ categorias, onVerCategoria, onVerAnalisis }: {
   return (
     <section className="finance-card home-card" aria-labelledby="en-que-gastas-titulo">
       <div className="home-card-heading">
-        <h2 id="en-que-gastas-titulo">En qué se fue tu dinero</h2>
+        <div className="home-card-title">
+          <span className="home-card-icon" aria-hidden="true">
+            <BarChart3 size={16} />
+          </span>
+          <h2 id="en-que-gastas-titulo">En qué se fue tu dinero</h2>
+        </div>
       </div>
 
       {conGasto.length === 0 ? (
         <p className="home-card-empty">Todavía no hay gastos en este mes.</p>
       ) : (
         <ul className="home-list home-list--bars">
-          {conGasto.slice(0, VISIBLES).map(c => {
+          {conGasto.slice(0, VISIBLES).map((c, idx) => {
             const parte = (c.monto / total) * 100;
             return (
               <li key={c.categoria_id}>
                 <button type="button" onClick={() => onVerCategoria(c.categoria_id)} aria-label={`Ver movimientos de ${c.nombre}`}>
                   <span className="home-list-row">
                     <span className="home-list-title">{c.nombre}</span>
-                    <span className="home-list-amount"><small>{parte < 1 ? "<1" : Math.round(parte)}%</small><strong className="money-value">{formatearMonto(c.monto)}</strong></span>
+                    <span className="home-list-amount">
+                      <small>{parte < 1 ? "<1" : Math.round(parte)}%</small>
+                      <strong className="money-value">{formatearMonto(c.monto)}</strong>
+                    </span>
                   </span>
-                  <span className="home-bar" aria-hidden="true"><span style={{ width: `${Math.max(1, parte)}%` }} /></span>
+                  <span className="home-bar" aria-hidden="true">
+                    <span
+                      style={{
+                        width: `${Math.max(2, parte)}%`,
+                        "--bar-delay": `${140 + idx * 75}ms`,
+                      } as CSSProperties}
+                    />
+                  </span>
                 </button>
               </li>
             );

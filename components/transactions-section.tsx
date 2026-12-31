@@ -239,13 +239,13 @@ export function TransactionsSection({
                     data-movimiento
                     disabled={t.pendiente}
                     onClick={() => abrirEdicion(t)}
-                    className={`group flex w-full items-center justify-between p-3 sm:p-3.5 gap-3 text-left rounded-xl bg-white border border-[#E6EBE3] hover:border-[#286F50] transition-all ${
+                    className={`group flex w-full items-center justify-between p-3 sm:p-3.5 gap-3 text-left rounded-xl bg-white border border-[#E6EBE3] hover:border-[#286F50] hover:-translate-y-[1px] hover:shadow-sm active:scale-[0.995] transition-all duration-200 ${
                       t.pendiente ? "opacity-75 cursor-wait" : "cursor-pointer"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
+                        className={`hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border transition-transform duration-200 group-hover:scale-105 ${
                           esTraspaso
                             ? "bg-indigo-500/10 border-indigo-500/25 text-[#62688B]"
                             : esIngreso

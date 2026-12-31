@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 import { AlertTriangle, CreditCard } from "lucide-react";
 import { BalanceResumen } from "@/components/balance-resumen";
 import { TransactionsSection } from "@/components/transactions-section";
@@ -103,17 +103,18 @@ export const DashboardContent = memo(function DashboardContent({
     <div id="contenido" tabIndex={-1} aria-busy={isPending} className={`mt-1 dashboard-content${mesDesfasado ? " is-stale" : ""}`}>
       {/* Pestaña 1: INICIO */}
       {tabActiva === "inicio" && (
-        <div className="space-y-4 animate-in fade-in duration-300">
+        <div className="space-y-4">
           {/* Recordatorio de pago próximo de tarjeta de crédito (<= 5 días o vencido) */}
           {alertasTarjetas.length > 0 && (
             <section
               aria-label="Recordatorio de pago de tarjeta de crédito"
-              className="space-y-2"
+              className="space-y-2 home-stagger"
+              style={{ "--stagger": 0 } as CSSProperties}
             >
               {alertasTarjetas.map(card => (
                 <div
                   key={card.id}
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
+                  className={`home-alert-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
                     card.pagoVencido
                       ? "bg-[#FCF0ED] border-rose-500/30 text-[#7F2D27]"
                       : "bg-amber-50 border-amber-500/30 text-[#6E4919]"
@@ -121,7 +122,7 @@ export const DashboardContent = memo(function DashboardContent({
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div
-                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      className={`home-alert-icon mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                         card.pagoVencido ? "bg-rose-500/15 text-[#AA524A]" : "bg-amber-500/15 text-[#A66E31]"
                       }`}
                     >
@@ -156,25 +157,29 @@ export const DashboardContent = memo(function DashboardContent({
             </section>
           )}
 
-          <BalanceResumen
-            actual={balance.actual}
-            onTransferenciaRealizada={recargarDatos}
-            onVerCuentas={() => irACuentas("cuentas")}
-            onVerTarjetas={() => irACuentas("tarjetas")}
-          />
+          <div className="home-stagger" style={{ "--stagger": alertasTarjetas.length > 0 ? 1 : 0 } as CSSProperties}>
+            <BalanceResumen
+              actual={balance.actual}
+              onTransferenciaRealizada={recargarDatos}
+              onVerCuentas={() => irACuentas("cuentas")}
+              onVerTarjetas={() => irACuentas("tarjetas")}
+            />
+          </div>
 
           {balance.actual.finanzas && onAbrirFormularioCon && (
-            <QuickTemplates
-              categorias={categorias}
-              cuentas={balance.actual.finanzas.cuentas}
-              transacciones={balance.actual.transacciones}
-              onAbrirFormulario={onAbrirFormularioCon}
-              onGuardado={recargarDatos}
-              onRegistrar={registrarMovimiento}
-            />
+            <div className="home-stagger" style={{ "--stagger": alertasTarjetas.length > 0 ? 2 : 1 } as CSSProperties}>
+              <QuickTemplates
+                categorias={categorias}
+                cuentas={balance.actual.finanzas.cuentas}
+                transacciones={balance.actual.transacciones}
+                onAbrirFormulario={onAbrirFormularioCon}
+                onGuardado={recargarDatos}
+                onRegistrar={registrarMovimiento}
+              />
+            </div>
           )}
 
-          <div className="home-grid">
+          <div className="home-grid home-stagger" style={{ "--stagger": alertasTarjetas.length > 0 ? 3 : 2 } as CSSProperties}>
             {pagos && (
               <UpcomingPayments
                 pagos={pagos}
@@ -191,20 +196,24 @@ export const DashboardContent = memo(function DashboardContent({
           </div>
 
           {balance.actual.finanzas?.gastosDestino && (
-            <SpendingFocus resumen={balance.actual.finanzas.gastosDestino} nombreMes={balance.actual.nombreMes} />
+            <div className="home-stagger" style={{ "--stagger": alertasTarjetas.length > 0 ? 4 : 3 } as CSSProperties}>
+              <SpendingFocus resumen={balance.actual.finanzas.gastosDestino} nombreMes={balance.actual.nombreMes} />
+            </div>
           )}
 
-          <TransactionsSection
-            key={`${balance.actual.anio}-${balance.actual.mes}`}
-            initialTransacciones={balance.actual.transacciones}
-            totalTransacciones={balance.actual.totalTransaccionesMes}
-            categorias={categorias}
-            clientes={clientes}
-            cuentas={balance.actual.finanzas?.cuentas}
-            tarjetas={tarjetasResumen?.tarjetas}
-            onTransaccionCambiada={recargarDatos}
-            onAbrirHistorial={() => onVerDetalle?.({})}
-          />
+          <div className="home-stagger" style={{ "--stagger": alertasTarjetas.length > 0 ? 5 : 4 } as CSSProperties}>
+            <TransactionsSection
+              key={`${balance.actual.anio}-${balance.actual.mes}`}
+              initialTransacciones={balance.actual.transacciones}
+              totalTransacciones={balance.actual.totalTransaccionesMes}
+              categorias={categorias}
+              clientes={clientes}
+              cuentas={balance.actual.finanzas?.cuentas}
+              tarjetas={tarjetasResumen?.tarjetas}
+              onTransaccionCambiada={recargarDatos}
+              onAbrirHistorial={() => onVerDetalle?.({})}
+            />
+          </div>
         </div>
       )}
 

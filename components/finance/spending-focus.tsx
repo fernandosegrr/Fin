@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties } from "react";
 import { ArrowDown, Heart, UserRound, X } from "lucide-react";
+import { AnimatedNumber } from "@/components/react-bits/AnimatedNumber";
 import { capitalizarPrimeraLetra, formatearMonto } from "@/lib/format";
 import { formatearFechaCorta } from "@/lib/dates";
 import { NOMBRES_DESTINO, type DestinoGasto } from "@/lib/finance/spending";
@@ -26,7 +27,7 @@ export function SpendingFocus({ resumen, nombreMes }: { resumen: NonNullable<Res
         const Icon = d === "pareja" ? Heart : UserRound;
         return <button type="button" key={d} className={`spending-tile spending-tile--${d}`} aria-expanded={detalle === d} onClick={() => elegir(d)}>
           <span className="spending-label"><Icon size={18} />{NOMBRES_DESTINO[d]}</span>
-          <strong className="money-value" style={{ "--amount-length": formatearMonto(grupos[d].total).length } as CSSProperties}>{formatearMonto(grupos[d].total)}</strong>
+          <strong className="money-value" style={{ "--amount-length": formatearMonto(grupos[d].total).length } as CSSProperties}><AnimatedNumber value={grupos[d].total} /></strong>
           <span className="spending-caption">{grupos[d].cantidad} {grupos[d].cantidad === 1 ? "gasto" : "gastos"} <ArrowDown size={14} /></span>
         </button>;
       })}

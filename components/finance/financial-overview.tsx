@@ -1,6 +1,18 @@
 "use client";
 
-import { Banknote, CreditCard, PiggyBank, ArrowRight, TrendingUp, TrendingDown, Minus } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Banknote,
+  ChevronDown,
+  CreditCard,
+  Minus,
+  PiggyBank,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
+import { AnimatedNumber } from "@/components/react-bits/AnimatedNumber";
 import { formatearMonto } from "@/lib/format";
 import { hoyISOEnMexico } from "@/lib/dates";
 import { etiquetaComparacion, porcentajeConSigno, resultadoDelMes } from "@/lib/finance/month-status";
@@ -14,7 +26,7 @@ function Variacion({ valor, etiqueta, subirEsBueno = false }: { valor?: number |
   return (
     <p className="money-delta">
       <Icono size={13} aria-hidden="true" className={bueno === null ? "" : bueno ? "text-[#286F50]" : "text-[#AA524A]"} />
-      {porcentajeConSigno(valor)} {etiqueta}
+      <span className="truncate">{porcentajeConSigno(valor)} {etiqueta}</span>
     </p>
   );
 }
@@ -39,96 +51,216 @@ export function FinancialOverview({
   const esMesEnCurso = hoy.slice(0, 7) === `${actual.anio}-${String(actual.mes).padStart(2, "0")}`;
   const futuros = esMesEnCurso ? actual.transacciones.filter(t => t.fecha > hoy).length : 0;
 
+  const mostrarMedidor = actual.ingresos > 0 || actual.egresos > 0;
+  const porcentajeUsado = actual.ingresos > 0
+    ? Math.round((actual.egresos / actual.ingresos) * 100)
+    : actual.egresos > 0
+      ? 100
+      : 0;
+  const anchoBarra = Math.max(actual.egresos > 0 ? 4 : 0, Math.min(100, porcentajeUsado));
+  const tonoBarra = porcentajeUsado > 100 ? "is-over" : porcentajeUsado >= 80 ? "is-warn" : "";
+
+  const etiquetaEstado =
+    resultado.tono === "favor"
+      ? "En positivo"
+      : resultado.tono === "contra"
+        ? "Por arriba"
+        : "Sin balance";
+
   return (
-    <section className="finance-card money-overview" aria-label="Tu dinero">
-      <div className="money-balance">
-        <div className="money-heading">
-          <h2>Disponible para gastar</h2>
-          <span>Efectivo + cuentas principales</span>
+    <section className="finance-card money-overview home-hero" aria-label="Tu dinero">
+      {/* Zona izquierda: Bóveda botánica de liquidez */}
+      <div className="hero-vault">
+        <div>
+          <div className="hero-vault-top">
+            <div>
+              <h2 className="hero-badge">
+                <span className="hero-badge-dot" aria-hidden="true" />
+                Disponible para gastar
+              </h2>
+              <p className="hero-subtitle">Efectivo + cuentas principales</p>
+            </div>
+
+            {onVerCuentas && (
+              <button
+                type="button"
+                onClick={onVerCuentas}
+                className="hero-cta-chip"
+                aria-label="Ver mis cuentas"
+              >
+                <span>Cuentas</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <p className={`hero-amount money-value ${f.disponible < 0 ? "is-negative" : ""}`}>
+            <AnimatedNumber value={f.disponible} />
+          </p>
         </div>
 
-        <p className={`money-amount money-value ${f.disponible < 0 ? "text-[#AA524A]" : ""}`}>
-          {formatearMonto(f.disponible)}
-        </p>
-
-        <dl className="money-accounts">
-          <div>
-            <dt><Banknote size={17} />Efectivo</dt>
-            <dd className="money-value">{formatearMonto(actual.totalesEfectivo.saldo)}</dd>
+        <dl className="hero-subtiles">
+          <div className="hero-subtile">
+            <dt><Banknote size={15} aria-hidden="true" />Efectivo</dt>
+            <dd className="money-value"><AnimatedNumber value={actual.totalesEfectivo.saldo} /></dd>
           </div>
-          <div>
-            <dt><CreditCard size={17} />Tarjeta</dt>
-            <dd className="money-value">{formatearMonto(actual.totalesTarjeta.saldo)}</dd>
+          <div className="hero-subtile">
+            <dt><CreditCard size={15} aria-hidden="true" />Tarjeta</dt>
+            <dd className="money-value"><AnimatedNumber value={actual.totalesTarjeta.saldo} /></dd>
           </div>
         </dl>
 
-        <div className="money-saving-row">
-          <span>
-            <PiggyBank size={18} />
-            Ahorro
-            {f.rendimientosNetos > 0 && (
-              <span className="hidden sm:inline text-xs font-medium opacity-85">
-                · +<span className="money-value">{formatearMonto(f.rendimientosNetos)}</span> rendimientos
+        <div className="hero-pills">
+          {onVerCuentas ? (
+            <button
+              type="button"
+              onClick={onVerCuentas}
+              className="hero-pill hero-pill--saving"
+            >
+              <span className="hero-pill-left">
+                <PiggyBank size={17} className="shrink-0 text-[#8ef3be]" aria-hidden="true" />
+                <span className="truncate">
+                  Ahorro
+                  {f.rendimientosNetos > 0 && (
+                    <span className="hidden sm:inline hero-pill-meta">
+                      {" "}· +<span className="money-value">{formatearMonto(f.rendimientosNetos)}</span> rendimientos
+                    </span>
+                  )}
+                </span>
               </span>
-            )}
-          </span>
-          <strong className="money-value">{formatearMonto(f.ahorro)}</strong>
-        </div>
+              <strong className="hero-pill-right money-value">
+                <AnimatedNumber value={f.ahorro} />
+                <ArrowRight size={14} className="hero-pill-arrow" aria-hidden="true" />
+              </strong>
+            </button>
+          ) : (
+            <div className="hero-pill hero-pill--saving">
+              <span className="hero-pill-left">
+                <PiggyBank size={17} className="shrink-0 text-[#8ef3be]" aria-hidden="true" />
+                <span className="truncate">
+                  Ahorro
+                  {f.rendimientosNetos > 0 && (
+                    <span className="hidden sm:inline hero-pill-meta">
+                      {" "}· +<span className="money-value">{formatearMonto(f.rendimientosNetos)}</span> rendimientos
+                    </span>
+                  )}
+                </span>
+              </span>
+              <strong className="hero-pill-right money-value">
+                <AnimatedNumber value={f.ahorro} />
+              </strong>
+            </div>
+          )}
 
-        {(tieneTarjetas || deudaTarjetas > 0) && (
-          <button
-            type="button"
-            onClick={onVerTarjetas ?? onVerCuentas}
-            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] hover:border-[#286F50] px-3.5 py-2.5 text-left transition-colors"
-          >
-            <span className="flex items-center gap-2 text-xs font-semibold text-[#475C50] min-w-0">
-              <CreditCard size={16} className={deudaTarjetas > 0 ? "text-[#A66E31] shrink-0" : "text-[#286F50] shrink-0"} />
-              <span className="truncate">
-                Deuda en tarjetas de crédito
-                {tc && tc.saldoAlCorteTotal > 0 && (
-                  <span className="hidden sm:inline font-normal text-[#5E7165]">
-                    {" "}· al corte <span className="money-value">{formatearMonto(tc.saldoAlCorteTotal)}</span>
-                  </span>
-                )}
+          {(tieneTarjetas || deudaTarjetas > 0) && (
+            <button
+              type="button"
+              onClick={onVerTarjetas ?? onVerCuentas}
+              className="hero-pill hero-pill--credit"
+            >
+              <span className="hero-pill-left">
+                <CreditCard
+                  size={16}
+                  aria-hidden="true"
+                  className={deudaTarjetas > 0 ? "text-[#f2c47c] shrink-0" : "text-[#8ef3be] shrink-0"}
+                />
+                <span className="truncate">
+                  Deuda en tarjetas de crédito
+                  {tc && tc.saldoAlCorteTotal > 0 && (
+                    <span className="hidden sm:inline hero-pill-meta">
+                      {" "}· al corte <span className="money-value">{formatearMonto(tc.saldoAlCorteTotal)}</span>
+                    </span>
+                  )}
+                </span>
               </span>
-            </span>
-            <strong className={`text-sm font-bold tabular-nums money-value shrink-0 ${deudaTarjetas > 0 ? "text-[#AA524A]" : "text-[#286F50]"}`}>
-              {formatearMonto(deudaTarjetas)}
-            </strong>
-          </button>
-        )}
+              <strong className={`hero-pill-right money-value ${deudaTarjetas > 0 ? "text-[#ffbbb3]" : "text-[#8ef3be]"}`}>
+                <AnimatedNumber value={deudaTarjetas} />
+                <ArrowRight size={14} className="hero-pill-arrow" aria-hidden="true" />
+              </strong>
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="money-month">
-        <dl className="money-month-totals">
-          <div>
-            <dt>Ingresos del mes</dt>
-            <dd className="text-[#286F50] money-value">{formatearMonto(actual.ingresos)}</dd>
-            <Variacion valor={comp?.deltaIngresosPct} etiqueta={periodo} subirEsBueno />
+      {/* Zona derecha: Flujo y resultado del mes */}
+      <div className="hero-flow">
+        <div>
+          <div className="hero-flow-header">
+            <h3>Resumen del mes</h3>
+            <span className={`flow-status-pill is-${resultado.tono}`}>
+              {etiquetaEstado}
+            </span>
           </div>
-          <div>
-            <dt>Gastos del mes</dt>
-            <dd className="money-value">{formatearMonto(actual.egresos)}</dd>
-            <Variacion valor={comp?.deltaGastosPct} etiqueta={periodo} />
-          </div>
-        </dl>
 
-        <div className={`money-result is-${resultado.tono}`}>
-          <div className="money-result-heading">
-            <span>{resultado.titulo}</span>
-            {resultado.tono !== "neutro" && <strong className="money-value">{actual.balance > 0 ? "+" : "−"}{formatearMonto(Math.abs(actual.balance))}</strong>}
+          <dl className="flow-kpis">
+            <div className="flow-kpi flow-kpi--in">
+              <dt>
+                <span className="flow-kpi-icon flow-kpi-icon--in" aria-hidden="true">
+                  <ArrowUpRight size={14} />
+                </span>
+                <span className="truncate">Ingresos</span>
+              </dt>
+              <dd className="money-value"><AnimatedNumber value={actual.ingresos} /></dd>
+              <Variacion valor={comp?.deltaIngresosPct} etiqueta={periodo} subirEsBueno />
+            </div>
+
+            <div className="flow-kpi">
+              <dt>
+                <span className="flow-kpi-icon flow-kpi-icon--out" aria-hidden="true">
+                  <ArrowDownRight size={14} />
+                </span>
+                <span className="truncate">Gastos</span>
+              </dt>
+              <dd className="money-value"><AnimatedNumber value={actual.egresos} /></dd>
+              <Variacion valor={comp?.deltaGastosPct} etiqueta={periodo} />
+            </div>
+          </dl>
+
+          {mostrarMedidor && (
+            <div className="flow-meter" aria-label="Relación de gastos respecto a ingresos">
+              <div className="flow-meter-head">
+                <span>
+                  {actual.ingresos > 0 ? "Ritmo de gasto del mes" : "Gastos sin ingresos aún"}
+                </span>
+                <strong>
+                  {actual.ingresos > 0 ? `${porcentajeUsado}% del ingreso` : "100%"}
+                </strong>
+              </div>
+              <div className="flow-meter-track" aria-hidden="true">
+                <span
+                  key={`${actual.anio}-${actual.mes}-${anchoBarra}`}
+                  className={`flow-meter-fill ${tonoBarra}`}
+                  style={{ width: `${anchoBarra}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className={`money-result is-${resultado.tono}`}>
+            <div className="money-result-heading">
+              <span>{resultado.titulo}</span>
+              {resultado.tono !== "neutro" && (
+                <strong className="money-value">
+                  {actual.balance > 0 ? "+" : "−"}
+                  <AnimatedNumber value={Math.abs(actual.balance)} />
+                </strong>
+              )}
+            </div>
+            <p>{resultado.detalle}</p>
           </div>
-          <p>{resultado.detalle}</p>
+
+          {futuros > 0 && (
+            <p className="money-note">
+              Incluye {futuros === 1 ? "1 movimiento" : `${futuros} movimientos`} con fecha posterior a hoy.
+            </p>
+          )}
         </div>
 
-        {futuros > 0 && (
-          <p className="money-note">
-            Incluye {futuros === 1 ? "1 movimiento" : `${futuros} movimientos`} con fecha posterior a hoy.
-          </p>
-        )}
-
         <details className="money-details">
-          <summary>Ver desglose del mes</summary>
+          <summary>
+            <span>Ver desglose del mes</span>
+            <ChevronDown size={16} className="money-details-chevron" aria-hidden="true" />
+          </summary>
           <dl>
             <div><dt>Dinero total · con ahorro</dt><dd className="money-value">{formatearMonto(f.activos)}</dd></div>
             {(f.deuda > 0 || deudaTarjetas > 0) && (
@@ -162,7 +294,7 @@ export function FinancialOverview({
           </dl>
           {onVerCuentas && (
             <button type="button" onClick={onVerCuentas} className="money-link">
-              Ver mis cuentas y rendimientos <ArrowRight size={16} />
+              Ver mis cuentas y rendimientos <ArrowRight size={16} aria-hidden="true" />
             </button>
           )}
         </details>

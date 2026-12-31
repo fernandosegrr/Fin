@@ -113,7 +113,36 @@ test("las migraciones protegen propietarios, aplican lotes atómicos y permiten 
       db.query("insert into transacciones(user_id,categoria_id,credit_card_id,naturaleza,monto,installments_total,installment_number) values($1,$2,$3,'egreso',100,6,7)", [user, cat, cardId]),
       /transacciones_msi_valido/,
     );
-    // Saldo histórico de débito/efectivo NO descuenta el gasto de tarjeta (1200), sí descuenta el pago (500) + tx previa (10)
+    // Personalización visual en cuentas normales y banco en tarjetas de crédito
+    await db.query("update cuentas_financieras set banco='BBVA', color='#004481', ultimos_cuatro='7890' where id=$1", [principal]);
+    await db.query("update credit_cards set bank='Nu' where id=$1", [cardId]);
+    await assert.rejects(
+      db.query("update cuentas_financieras set ultimos_cuatro='12ab' where id=$1", [principal]),
+      /cuentas_ultimos_cuatro_valido/,
+    );
+    // Pago fijo con TDC y pago adelantado (cubre mes siguiente en la misma fecha)
+    const recId = (await db.query<{ id: string }>(
+      "insert into gastos_recurrentes(user_id,nombre,monto,dia_cobro,categoria_id,metodo_pago,credit_card_id) values($1,'Diri',200,5,$2,'credito',$3) returning id",
+      [user, cat, cardId],
+    )).rows[0].id;
+    await db.query(
+      "insert into transacciones(user_id,categoria_id,credit_card_id,gasto_recurrente_id,naturaleza,monto,fecha,periodo_cubierto) values($1,$2,$3,$4,'egreso',200,'2026-11-05','2026-11-01')",
+      [user, cat, cardId, recId],
+    );
+    // Adelantar diciembre pagándolo el mismo noviembre: permitido por periodo_cubierto distinto
+    await db.query(
+      "insert into transacciones(user_id,categoria_id,credit_card_id,gasto_recurrente_id,naturaleza,monto,fecha,periodo_cubierto) values($1,$2,$3,$4,'egreso',200,'2026-11-20','2026-12-01')",
+      [user, cat, cardId, recId],
+    );
+    // Duplicar diciembre sí falla
+    await assert.rejects(
+      db.query(
+        "insert into transacciones(user_id,categoria_id,credit_card_id,gasto_recurrente_id,naturaleza,monto,fecha,periodo_cubierto) values($1,$2,$3,$4,'egreso',200,'2026-11-22','2026-12-01')",
+        [user, cat, cardId, recId],
+      ),
+      /transacciones_recurrente_mes_unico/,
+    );
+    // Saldo histórico de débito/efectivo NO descuenta el gasto de tarjeta (1200+200+200), sí descuenta el pago (500) + tx previa (10)
     const hist = (await db.query<{ efectivo: string; tarjeta: string }>("select efectivo,tarjeta from calcular_saldo_historico('2026-12-01')")).rows[0];
     assert.equal(Number(hist.tarjeta), -510);
   } finally { await db.close(); }

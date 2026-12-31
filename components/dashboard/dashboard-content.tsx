@@ -369,8 +369,10 @@ export const DashboardContent = memo(function DashboardContent({
             <RecurringExpenses
               categorias={categorias}
               cuentas={balance.actual.finanzas?.cuentas}
+              tarjetas={tarjetasResumen?.tarjetas}
               initialGastosRecurrentes={gastosRecurrentes}
               recurrentesCobrados={balance.actual.recurrentesCobrados}
+              recurrentesAdelantados={balance.actual.recurrentesAdelantados}
               anio={balance.actual.anio}
               mes={balance.actual.mes}
               onRegistrarTransaccion={registrarGastoRecurrente}

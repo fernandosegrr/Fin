@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRightLeft, Check, ChevronDown, Landmark, Loader2, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TrendingUp, X } from "lucide-react";
+import { ArrowRightLeft, Check, ChevronDown, Loader2, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TrendingUp, X } from "lucide-react";
 import {
   ajustarSaldoCuenta,
   actualizarTransferencia,
@@ -22,10 +22,12 @@ import { proyectarRendimientos } from "@/lib/finance/returns";
 import type { CuentaConSaldo, ResumenFinanciero } from "@/lib/finance/types";
 import type { Transferencia } from "@/lib/types";
 import { useEscapeKey } from "@/lib/use-escape-key";
+import { detectarBanco, gradienteTarjeta, PALETA_COLORES_TARJETA } from "@/lib/finance/bank-brands";
+import { BankBrandPicker, BankLogo } from "./bank-logo";
 import { ChangeHistory } from "./change-history";
 
 type Modo = "traspaso" | "rendimiento" | "ajuste" | "cuenta";
-const campo = "w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-3 py-2.5 text-sm focus:border-[#286F50] focus:outline-none";
+const campo = "mt-1 w-full min-w-0 max-w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-3 py-2.5 text-sm focus:border-[#286F50] focus:outline-none";
 type Avisar = (mensaje?: { texto: string; tipo?: "success" | "error" | "info" }) => void;
 
 export function AccountsSection({
@@ -214,7 +216,7 @@ export function AccountsSection({
             </button>
           </div>
 
-          <div className="mt-4 grid grid-cols-3 gap-2.5 sm:gap-4 pt-4 border-t border-[#DCE4DB]">
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 pt-4 border-t border-[#DCE4DB]">
             <div>
               <p className="text-[11px] text-[#5E7165]">Ganado este mes</p>
               <p className="text-lg sm:text-xl font-bold text-[#286F50] tabular-nums money-value mt-0.5">
@@ -252,76 +254,111 @@ export function AccountsSection({
           const treinta = mes.find(p => p.cuentaId === c.id);
           const autoActivo = c.rendimiento_automatico !== false;
           const esRemunerada = Boolean(c.grupo_rendimiento && c.rendimiento_desde);
+          const esEfectivo = c.tipo === "efectivo";
+          const marca = esEfectivo ? null : detectarBanco(c.banco, c.nombre);
+          const etiquetaTipo =
+            esEfectivo
+              ? "Efectivo"
+              : c.excluida_disponible
+                ? "Ahorro / Inversión"
+                : "Débito · Disponible";
 
           return (
-            <article key={c.id} className="finance-card p-5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-[#5E7165]">
-                  {c.banco || (c.tipo === "efectivo" ? "Dinero físico" : "Cuenta propia")}
-                </p>
-                <Landmark size={17} className="text-[#286F50]" />
-              </div>
-
-              <h4 className="font-bold mt-2 text-[#1C3028]">{c.nombre}</h4>
-              <p className="text-3xl font-bold tabular-nums mt-3 money-value">{formatearMonto(c.saldo)}</p>
-              <p className="text-[11px] text-[#7A897D] mb-2">Saldo confirmado</p>
-              <p className="text-xs text-[#5E7165]">
-                {c.excluida_disponible ? "Separado del disponible para gastar" : "Incluido en tu disponible"}
-              </p>
-
-              {esRemunerada && (
-                <div className="account-returns">
-                  <div className="flex items-center justify-between gap-2 pb-2 mb-1 border-b border-[#DCE4DB]/60">
-                    <span className="text-xs font-medium text-[#475C50]">Acreditación automática</span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={autoActivo}
-                      disabled={alternandoId === c.id}
-                      onClick={() => manejarAlternarAuto(c)}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors ${
-                        autoActivo
-                          ? "bg-[#EDF5EF] text-[#286F50] border-emerald-500/30"
-                          : "bg-[#F4F7F2] text-[#5E7165] border-[#DCE4DB]"
-                      }`}
-                    >
-                      {alternandoId === c.id && <Loader2 size={11} className="animate-spin" />}
-                      {autoActivo ? "Activa" : "Pausada"}
-                    </button>
+            <article key={c.id} className="finance-card overflow-hidden">
+              {/* Cabecera visual estilo tarjeta personalizable */}
+              <div
+                className="p-5 text-white relative"
+                style={{ background: gradienteTarjeta(c.color, marca, esEfectivo) }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <BankLogo bank={c.banco} fallbackName={c.nombre} esEfectivo={esEfectivo} />
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-[0.14em] text-white/75 font-semibold truncate">
+                        {c.banco || (esEfectivo ? "Dinero físico" : "Cuenta propia")}
+                      </p>
+                      <h4 className="font-bold text-base leading-tight truncate mt-0.5">{c.nombre}</h4>
+                    </div>
                   </div>
-                  <p><span>Ganado este mes · neto</span><strong className="money-value text-[#286F50]">+{formatearMonto(c.rendimientosMes)}</strong></p>
-                  {dia && (
-                    <>
-                      <p><span>Próximo día · estimado</span><strong className="text-[#286F50] money-value">+{formatearMonto(dia.neto)}</strong></p>
-                      <p><span>Tasa anual ponderada</span><strong>{dia.tasaPonderada.toFixed(2)}%</strong></p>
-                      <p><span>30 días · estimado neto</span><strong className="money-value">+{formatearMonto(treinta?.neto ?? 0)}</strong></p>
-                    </>
+                  {!esEfectivo && (
+                    <span className="shrink-0 text-[11px] font-mono tracking-wider bg-white/15 px-2 py-1 rounded-lg">
+                      {c.ultimos_cuatro ? `•••• ${c.ultimos_cuatro}` : c.excluida_disponible ? "AHORRO" : "DÉBITO"}
+                    </span>
                   )}
                 </div>
-              )}
 
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button type="button" className="finance-action !py-1.5" onClick={() => abrir("ajuste", c)}>Conciliar saldo</button>
-                <button type="button" className="finance-action !py-1.5" onClick={() => abrir("cuenta", c)}>Editar</button>
-                {cuentas.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`Cerrar o eliminar ${c.nombre}`}
-                    title="Cerrar o eliminar cuenta"
-                    className="finance-action !py-1.5 !text-[#AA524A]"
-                    onClick={() => {
-                      setConciliarAlCerrar(true);
-                      setCuentaACerrar(c);
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                <div className="mt-5 flex items-end justify-between gap-2 flex-wrap">
+                  <div className="min-w-0">
+                    <p className="text-[11px] text-white/75">Saldo confirmado</p>
+                    <p className="text-3xl font-bold tabular-nums money-value mt-0.5 truncate">
+                      {formatearMonto(c.saldo)}
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-semibold bg-white/15 px-2.5 py-1 rounded-full text-white/95">
+                    {etiquetaTipo}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-5">
+                <p className="text-xs text-[#5E7165]">
+                  {c.excluida_disponible ? "Separado del disponible para gastar" : "Incluido en tu disponible"}
+                </p>
+
+                {esRemunerada && (
+                  <div className="account-returns">
+                    <div className="flex items-center justify-between gap-2 pb-2 mb-1 border-b border-[#DCE4DB]/60">
+                      <span className="text-xs font-medium text-[#475C50]">Acreditación automática</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={autoActivo}
+                        disabled={alternandoId === c.id}
+                        onClick={() => manejarAlternarAuto(c)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors ${
+                          autoActivo
+                            ? "bg-[#EDF5EF] text-[#286F50] border-emerald-500/30"
+                            : "bg-[#F4F7F2] text-[#5E7165] border-[#DCE4DB]"
+                        }`}
+                      >
+                        {alternandoId === c.id && <Loader2 size={11} className="animate-spin" />}
+                        {autoActivo ? "Activa" : "Pausada"}
+                      </button>
+                    </div>
+                    <p><span>Ganado este mes · neto</span><strong className="money-value text-[#286F50]">+{formatearMonto(c.rendimientosMes)}</strong></p>
+                    {dia && (
+                      <>
+                        <p><span>Próximo día · estimado</span><strong className="text-[#286F50] money-value">+{formatearMonto(dia.neto)}</strong></p>
+                        <p><span>Tasa anual ponderada</span><strong>{dia.tasaPonderada.toFixed(2)}%</strong></p>
+                        <p><span>30 días · estimado neto</span><strong className="money-value">+{formatearMonto(treinta?.neto ?? 0)}</strong></p>
+                      </>
+                    )}
+                  </div>
                 )}
-                {c.grupo_rendimiento && (
-                  <button type="button" className="text-xs font-medium text-[#5E7165] hover:text-[#286F50] px-2 py-1.5 underline" onClick={() => abrir("rendimiento", c)}>
-                    Interés manual
-                  </button>
-                )}
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" className="finance-action !py-1.5" onClick={() => abrir("ajuste", c)}>Conciliar saldo</button>
+                  <button type="button" className="finance-action !py-1.5" onClick={() => abrir("cuenta", c)}>Editar</button>
+                  {cuentas.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label={`Cerrar o eliminar ${c.nombre}`}
+                      title="Cerrar o eliminar cuenta"
+                      className="finance-action !py-1.5 !text-[#AA524A]"
+                      onClick={() => {
+                        setConciliarAlCerrar(true);
+                        setCuentaACerrar(c);
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                  {c.grupo_rendimiento && (
+                    <button type="button" className="text-xs font-medium text-[#5E7165] hover:text-[#286F50] px-2 py-1.5 underline" onClick={() => abrir("rendimiento", c)}>
+                      Interés manual
+                    </button>
+                  )}
+                </div>
               </div>
             </article>
           );
@@ -540,8 +577,12 @@ function AccountOperation({
   const [soloNeto, setSoloNeto] = useState(false);
   const [retencion, setRetencion] = useState("");
   const [nombre, setNombre] = useState(cuenta?.nombre || "");
-  const [tipo, setTipo] = useState<CuentaConSaldo["tipo"]>(cuenta?.tipo || "ahorro");
+  const [tipo, setTipo] = useState<CuentaConSaldo["tipo"]>(cuenta?.tipo || "principal");
   const [banco, setBanco] = useState(cuenta?.banco || "");
+  const [color, setColor] = useState(
+    cuenta?.color || detectarBanco(cuenta?.banco, cuenta?.nombre)?.color || "#1F4B38",
+  );
+  const [ultimosCuatro, setUltimosCuatro] = useState(cuenta?.ultimos_cuatro || "");
   const [remunerada, setRemunerada] = useState(Boolean(cuenta?.grupo_rendimiento));
   const [autoRendimiento, setAutoRendimiento] = useState(cuenta?.rendimiento_automatico !== false);
   const [tasa, setTasa] = useState(String(cuenta?.tasa_anual || 0));
@@ -609,11 +650,17 @@ function AccountOperation({
         await ajustarSaldoCuenta(origen, parsearMonto(monto), descripcion);
       } else {
         const tasaBase = parsearTasa(tasa);
+        const digitos = tipo === "efectivo" ? null : (ultimosCuatro.replace(/\D/g, "").slice(0, 4) || null);
+        if (tipo !== "efectivo" && ultimosCuatro.trim() && (!digitos || digitos.length !== 4)) {
+          throw new Error("Escribe los últimos 4 dígitos o déjalo vacío.");
+        }
         await guardarCuenta({
           id: cuenta?.id,
           nombre,
           tipo,
-          banco,
+          banco: tipo === "efectivo" ? null : banco,
+          color,
+          ultimos_cuatro: digitos,
           remunerada,
           rendimiento_desde: desde,
           rendimiento_automatico: autoRendimiento,
@@ -657,7 +704,7 @@ function AccountOperation({
         role="dialog"
         aria-modal="true"
         aria-labelledby="operacion-cuenta-titulo"
-        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 max-h-[90dvh] overflow-y-auto border border-[#DCE4DB]"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 max-h-[90dvh] overflow-y-auto overflow-x-hidden border border-[#DCE4DB]"
       >
         <div className="flex justify-between items-center gap-3">
           <h3 id="operacion-cuenta-titulo" className="font-bold">{titulo}</h3>
@@ -669,22 +716,126 @@ function AccountOperation({
         <form onSubmit={guardar} className="mt-5 space-y-4">
           {modo === "cuenta" ? (
             <>
-              <label className="block text-xs font-medium">
-                Nombre
-                <input required maxLength={80} value={nombre} onChange={e => setNombre(e.target.value)} className={campo} />
-              </label>
-              <label className="block text-xs font-medium">
-                Uso
-                <select value={tipo} onChange={e => setTipo(e.target.value as typeof tipo)} className={campo}>
-                  <option value="principal">Disponible para gastar</option>
-                  <option value="ahorro">Ahorro e inversión</option>
-                  <option value="efectivo">Efectivo</option>
-                </select>
-              </label>
-              <label className="block text-xs font-medium">
-                Banco o institución
-                <input value={banco} onChange={e => setBanco(e.target.value)} className={campo} placeholder="Ej. Revolut, Nu, BBVA…" />
-              </label>
+              {/* Vista previa en vivo de la tarjeta/cuenta */}
+              <div
+                className="rounded-2xl p-4 text-white shadow-sm"
+                style={{
+                  background: gradienteTarjeta(
+                    color,
+                    tipo === "efectivo" ? null : detectarBanco(banco, nombre),
+                    tipo === "efectivo",
+                  ),
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <BankLogo bank={banco} fallbackName={nombre} esEfectivo={tipo === "efectivo"} size="sm" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-[0.14em] text-white/75 font-semibold truncate">
+                        {tipo === "efectivo" ? "Dinero físico" : banco.trim() || "Tarjeta / Banco"}
+                      </p>
+                      <p className="font-bold text-sm truncate mt-0.5">{nombre.trim() || "Nombre de tu cuenta"}</p>
+                    </div>
+                  </div>
+                  {tipo !== "efectivo" && (
+                    <span className="shrink-0 text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded-lg">
+                      {ultimosCuatro ? `•••• ${ultimosCuatro}` : tipo === "ahorro" ? "AHORRO" : "DÉBITO"}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block text-xs font-medium min-w-0">
+                  Nombre
+                  <input required maxLength={80} value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej. BBVA Nómina, Nu Débito…" className={campo} />
+                </label>
+                <label className="block text-xs font-medium min-w-0">
+                  Uso
+                  <select value={tipo} onChange={e => setTipo(e.target.value as typeof tipo)} className={campo}>
+                    <option value="principal">Disponible para gastar (débito)</option>
+                    <option value="ahorro">Ahorro e inversión</option>
+                    <option value="efectivo">Efectivo</option>
+                  </select>
+                </label>
+              </div>
+
+              {tipo !== "efectivo" && (
+                <>
+                  <BankBrandPicker
+                    value={banco}
+                    onSelect={marca => {
+                      if (!marca) {
+                        setBanco("");
+                        return;
+                      }
+                      setBanco(marca.name);
+                      setColor(marca.color);
+                      if (!nombre.trim()) setNombre(tipo === "ahorro" ? `Ahorro ${marca.name}` : marca.name);
+                    }}
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block text-xs font-medium min-w-0">
+                      Banco o institución
+                      <input
+                        value={banco}
+                        onChange={e => {
+                          const val = e.target.value;
+                          setBanco(val);
+                          const detectado = detectarBanco(val);
+                          if (detectado) setColor(detectado.color);
+                        }}
+                        className={campo}
+                        placeholder="Ej. BBVA, Nu, Santander…"
+                      />
+                    </label>
+                    <label className="block text-xs font-medium min-w-0">
+                      Últimos 4 dígitos (opcional)
+                      <input
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={ultimosCuatro}
+                        onChange={e => setUltimosCuatro(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                        placeholder="4321"
+                        className={campo}
+                      />
+                    </label>
+                  </div>
+                </>
+              )}
+
+              <div>
+                <span className="block text-xs font-medium text-[#5E7165] mb-2">Color de la tarjeta</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {PALETA_COLORES_TARJETA.map(opcion => (
+                    <button
+                      key={opcion.hex}
+                      type="button"
+                      aria-label={opcion.label}
+                      aria-pressed={color.toLowerCase() === opcion.hex.toLowerCase()}
+                      onClick={() => setColor(opcion.hex)}
+                      className={`h-8 w-8 rounded-xl border-2 transition-transform ${
+                        color.toLowerCase() === opcion.hex.toLowerCase()
+                          ? "border-[#1C3028] scale-105 ring-2 ring-[#286F50]/30"
+                          : "border-transparent"
+                      }`}
+                      style={{ backgroundColor: opcion.hex }}
+                    />
+                  ))}
+                  <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-2.5 py-1 text-[11px] font-medium text-[#5E7165] cursor-pointer">
+                    <span>Otro</span>
+                    <input
+                      type="color"
+                      aria-label="Elegir color personalizado"
+                      value={/^#[0-9a-fA-F]{6}$/.test(color) ? color : "#1F4B38"}
+                      onChange={e => setColor(e.target.value)}
+                      className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+                    />
+                  </label>
+                </div>
+              </div>
+
               <label className="flex gap-2 items-center text-sm">
                 <input type="checkbox" checked={remunerada} onChange={e => setRemunerada(e.target.checked)} />
                 Genera rendimientos
@@ -695,12 +846,12 @@ function AccountOperation({
                     <input type="checkbox" checked={autoRendimiento} onChange={e => setAutoRendimiento(e.target.checked)} />
                     Acreditar rendimientos diarios automáticamente
                   </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="text-xs font-medium">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="text-xs font-medium min-w-0">
                       Tasa anual %
                       <input required inputMode="decimal" value={tasa} onChange={e => setTasa(e.target.value)} className={campo} />
                     </label>
-                    <label className="text-xs font-medium">
+                    <label className="text-xs font-medium min-w-0">
                       Retención anual %
                       <input required inputMode="decimal" value={impuesto} onChange={e => setImpuesto(e.target.value)} className={campo} />
                     </label>
@@ -719,20 +870,20 @@ function AccountOperation({
                     <ChevronDown size={14} className={`transition-transform ${verTramos ? "rotate-180" : ""}`} />
                   </button>
                   {verTramos && (
-                    <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3 grid grid-cols-2 gap-3">
-                      <label className="text-xs font-medium">
+                    <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="text-xs font-medium min-w-0">
                         Límite preferente MXN
                         <input inputMode="decimal" value={limitePref} onChange={e => setLimitePref(e.target.value)} className={campo} />
                       </label>
-                      <label className="text-xs font-medium">
+                      <label className="text-xs font-medium min-w-0">
                         Tasa excedente %
                         <input inputMode="decimal" value={tasaExcedente} onChange={e => setTasaExcedente(e.target.value)} className={campo} />
                       </label>
-                      <label className="text-xs font-medium">
+                      <label className="text-xs font-medium min-w-0">
                         Segundo tramo MXN
                         <input inputMode="decimal" value={limiteSegundo} onChange={e => setLimiteSegundo(e.target.value)} className={campo} />
                       </label>
-                      <label className="text-xs font-medium">
+                      <label className="text-xs font-medium min-w-0">
                         Tasa superior %
                         <input inputMode="decimal" value={tasaSuperior} onChange={e => setTasaSuperior(e.target.value)} className={campo} />
                       </label>

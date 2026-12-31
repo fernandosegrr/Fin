@@ -26,7 +26,7 @@ export function renderInlineMarkdown(texto: string): React.ReactNode[] {
       nodos.push(
         <code
           key={`c-${key++}`}
-          className="advisor-md-code px-1.5 py-0.5 rounded-md bg-[#E8EEE7] border border-[#D4DFD3] text-[#1C3028] font-mono text-[11px] font-semibold"
+          className="advisor-md-code px-1.5 py-0.5 rounded-md bg-[#E8EEE7] border border-[#D4DFD3] text-[#1C3028] font-mono text-[11px] font-semibold break-all"
         >
           {inner}
         </code>,
@@ -116,7 +116,7 @@ export function AdvisorMarkdown({ content }: Props) {
       bloques.push(
         <pre
           key={`pre-${blockKey++}`}
-          className="advisor-md-pre rounded-xl bg-[#1C3028] text-[#ECF3EE] p-3 text-xs font-mono overflow-x-auto my-2 border border-transparent"
+          className="advisor-md-pre max-w-full rounded-xl bg-[#1C3028] text-[#ECF3EE] p-3 text-xs font-mono overflow-x-auto my-2 border border-transparent"
         >
           <code>{codigoLineas.join("\n")}</code>
         </pre>,
@@ -169,9 +169,9 @@ export function AdvisorMarkdown({ content }: Props) {
       bloques.push(
         <div
           key={`tbl-${blockKey++}`}
-          className="advisor-md-table my-2.5 overflow-x-auto rounded-xl border border-[#DCE4DB] bg-white shadow-sm"
+          className="advisor-md-table my-2.5 w-full max-w-full overflow-x-auto rounded-xl border border-[#DCE4DB] bg-white shadow-sm"
         >
-          <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
+          <table className="w-full min-w-max text-left border-collapse text-[11px] sm:text-xs">
             <thead>
               <tr className="advisor-md-thead bg-[#EFF4EE] border-b border-[#DCE4DB] text-[#1C3028]">
                 {encabezados.map((col, idx) => (
@@ -254,7 +254,7 @@ export function AdvisorMarkdown({ content }: Props) {
           {items.map((item, idx) => (
             <li key={idx} className="flex items-start gap-2 text-[#263D33]">
               <span className="advisor-md-bullet mt-1.5 h-1.5 w-1.5 rounded-full bg-[#286F50] shrink-0" />
-              <span className="flex-1 leading-relaxed">{renderInlineMarkdown(item)}</span>
+              <span className="flex-1 min-w-0 break-words leading-relaxed">{renderInlineMarkdown(item)}</span>
             </li>
           ))}
         </ul>,
@@ -277,7 +277,7 @@ export function AdvisorMarkdown({ content }: Props) {
               <span className="advisor-md-ol-num inline-flex h-4 min-w-4 px-1 items-center justify-center rounded-md bg-emerald-500/15 text-[#286F50] text-[10px] font-extrabold shrink-0 mt-0.5">
                 {item.num}
               </span>
-              <span className="flex-1 leading-relaxed">{renderInlineMarkdown(item.texto)}</span>
+              <span className="flex-1 min-w-0 break-words leading-relaxed">{renderInlineMarkdown(item.texto)}</span>
             </li>
           ))}
         </ol>,
@@ -313,5 +313,5 @@ export function AdvisorMarkdown({ content }: Props) {
     );
   }
 
-  return <div className="space-y-2">{bloques}</div>;
+  return <div className="space-y-2 min-w-0 max-w-full break-words [overflow-wrap:anywhere]">{bloques}</div>;
 }

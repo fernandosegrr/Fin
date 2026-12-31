@@ -18,6 +18,8 @@ export interface CuentaFinanciera {
   tipo: "efectivo" | "principal" | "ahorro" | "reserva";
   metodo_pago: MetodoPago;
   banco: string | null;
+  color?: string | null;
+  ultimos_cuatro?: string | null;
   excluida_disponible: boolean;
   archivada: boolean;
   grupo_rendimiento: string | null;

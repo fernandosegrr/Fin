@@ -112,25 +112,26 @@ export function HistorialModal({ abierto, onCerrar, cuentas = [], tarjetas = [],
 
           {mostrarFiltros && (
             <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3 space-y-2.5">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <label className="text-[11px] text-[#5E7165]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <label className="text-[11px] text-[#5E7165] min-w-0">
                   Desde
-                  <input aria-label="Fecha inicial" type="date" value={desde} onChange={e => setDesde(e.target.value)} className="mt-1 w-full rounded-xl border border-[#DCE4DB] bg-white p-2 text-xs" />
+                  <input aria-label="Fecha inicial" type="date" value={desde} onChange={e => setDesde(e.target.value)} className="mt-1 w-full min-w-0 max-w-full rounded-xl border border-[#DCE4DB] bg-white p-2 text-xs" />
                 </label>
-                <label className="text-[11px] text-[#5E7165]">
+                <label className="text-[11px] text-[#5E7165] min-w-0">
                   Hasta
-                  <input aria-label="Fecha final" type="date" value={hasta} onChange={e => setHasta(e.target.value)} className="mt-1 w-full rounded-xl border border-[#DCE4DB] bg-white p-2 text-xs" />
+                  <input aria-label="Fecha final" type="date" value={hasta} onChange={e => setHasta(e.target.value)} className="mt-1 w-full min-w-0 max-w-full rounded-xl border border-[#DCE4DB] bg-white p-2 text-xs" />
                 </label>
-                <label className="text-[11px] text-[#5E7165]">
-                  Cuenta
-                  <select aria-label="Filtrar cuenta" value={cuentaId} onChange={e => setCuentaId(e.target.value)} className="mt-1 w-full rounded-xl border border-[#DCE4DB] bg-white p-2 text-xs">
+                <label className="text-[11px] text-[#5E7165] min-w-0">
+                  Cuenta / Tarjeta
+                  <select aria-label="Filtrar cuenta" value={cuentaId} onChange={e => setCuentaId(e.target.value)} className="mt-1 w-full min-w-0 max-w-full rounded-xl border border-[#DCE4DB] bg-white p-2 text-xs">
                     <option value="">Todas</option>
                     {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                    {tarjetas.map(tc => <option key={tc.id} value={tc.id}>{tc.name}</option>)}
                   </select>
                 </label>
-                <label className="text-[11px] text-[#5E7165]">
+                <label className="text-[11px] text-[#5E7165] min-w-0">
                   Categoría
-                  <select aria-label="Filtrar categoría" value={categoriaId} onChange={e => setCategoriaId(e.target.value)} className="mt-1 w-full rounded-xl border border-[#DCE4DB] bg-white p-2 text-xs">
+                  <select aria-label="Filtrar categoría" value={categoriaId} onChange={e => setCategoriaId(e.target.value)} className="mt-1 w-full min-w-0 max-w-full rounded-xl border border-[#DCE4DB] bg-white p-2 text-xs">
                     <option value="">Todas</option>
                     {categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                   </select>
@@ -397,23 +398,23 @@ function EditarTraspasoModal({
         className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#14251D]/45 sm:p-4"
         onClick={e => { if (e.target === e.currentTarget && !guardando) onCerrar(); }}
       >
-        <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-[#DCE4DB] bg-white p-5 sm:p-6 shadow-2xl">
+        <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-[#DCE4DB] bg-white p-5 sm:p-6 shadow-2xl overflow-x-hidden">
           <div className="flex items-center justify-between pb-3 border-b border-[#DCE4DB]">
             <h3 className="text-sm font-bold text-[#1C3028]">Editar traspaso</h3>
             <button type="button" disabled={guardando} onClick={onCerrar} aria-label="Cerrar"><X size={18} /></button>
           </div>
           <form onSubmit={guardar} className="mt-4 space-y-3.5">
             {activas.length > 0 && (
-              <div className="grid grid-cols-2 gap-3">
-                <label className="text-xs font-medium text-[#5E7165]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="text-xs font-medium text-[#5E7165] min-w-0">
                   Desde
-                  <select value={origenId} onChange={e => setOrigenId(e.target.value)} className="mt-1 w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] p-2.5 text-sm">
+                  <select value={origenId} onChange={e => setOrigenId(e.target.value)} className="mt-1 w-full min-w-0 rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] p-2.5 text-sm">
                     {activas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                   </select>
                 </label>
-                <label className="text-xs font-medium text-[#5E7165]">
+                <label className="text-xs font-medium text-[#5E7165] min-w-0">
                   Hacia
-                  <select value={destinoId} onChange={e => setDestinoId(e.target.value)} className="mt-1 w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] p-2.5 text-sm">
+                  <select value={destinoId} onChange={e => setDestinoId(e.target.value)} className="mt-1 w-full min-w-0 rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] p-2.5 text-sm">
                     {activas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                   </select>
                 </label>

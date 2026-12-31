@@ -6,9 +6,10 @@ import { obtenerCategorias } from "@/lib/dashboard/categories";
 import { MAX_NOTAS_MEMORIA } from "./config";
 import { sanitizarDato } from "./utils";
 import type { SupabaseServerClient } from "./types";
-import type { Categoria, MetodoPago } from "@/lib/types";
+import type { Categoria, MetodoPago, MetodoPagoTransaccion } from "@/lib/types";
 import { obtenerCuentas } from "@/lib/dashboard/accounts";
-import { resolverCuenta } from "./finance-tools";
+import { obtenerTarjetasCredito } from "@/lib/dashboard/credit-cards";
+import { resolverCuenta, resolverTarjetaCredito } from "./finance-tools";
 import { NATURALEZAS, type NaturalezaMovimiento } from "@/lib/finance/types";
 
 function resolverCategoriaPorNombre(categorias: Categoria[], nombreBuscado: string, tipo?: "ingreso" | "egreso" | null) {
@@ -178,6 +179,8 @@ export async function ejecutarRegistrarMovimiento(argumentosCrudos: string, clav
     cliente?: unknown;
     prestamo_id?: unknown;
     cuenta?: unknown;
+    tarjeta_credito?: unknown;
+    meses_sin_intereses?: unknown;
     naturaleza?: unknown;
     etiquetas?: unknown;
   };
@@ -190,17 +193,25 @@ export async function ejecutarRegistrarMovimiento(argumentosCrudos: string, clav
   const tipo = parsed.tipo === "ingreso" || parsed.tipo === "egreso" ? parsed.tipo : null;
   const monto = typeof parsed.monto === "number" ? parsed.monto : Number(parsed.monto);
   const nombreCat = typeof parsed.categoria === "string" ? parsed.categoria.trim() : "";
-  const metodo = parsed.metodo_pago === "efectivo" || parsed.metodo_pago === "tarjeta" ? parsed.metodo_pago : null;
+  const metodo: MetodoPagoTransaccion | null =
+    parsed.metodo_pago === "efectivo" || parsed.metodo_pago === "tarjeta" || parsed.metodo_pago === "credito"
+      ? parsed.metodo_pago
+      : null;
   const descripcion = typeof parsed.descripcion === "string" ? parsed.descripcion.trim() : "";
   const fecha = typeof parsed.fecha === "string" ? parsed.fecha.trim() : "";
   const nombreCliente = typeof parsed.cliente === "string" ? parsed.cliente.trim() : "";
+  const nombreTarjeta = typeof parsed.tarjeta_credito === "string" ? parsed.tarjeta_credito.trim() : "";
+  const msi = parsed.meses_sin_intereses != null ? Math.trunc(Number(parsed.meses_sin_intereses)) : null;
 
   if (!tipo) return { texto: "Error: el tipo debe ser ingreso o egreso.", modificado: false };
   if (!Number.isFinite(monto) || monto <= 0) return { texto: "Error: el monto debe ser mayor a 0.", modificado: false };
   if (monto > 1_000_000) return { texto: "Error: el monto es demasiado grande. Confírmalo con el usuario.", modificado: false };
-  if (!metodo) return { texto: "Error: el método de pago debe ser efectivo o tarjeta.", modificado: false };
+  if (!metodo) return { texto: "Error: el método de pago debe ser efectivo, tarjeta o credito.", modificado: false };
   if (!nombreCat) return { texto: "Error: indica una categoría.", modificado: false };
   if (fecha && !esFechaISO(fecha)) return { texto: "Error: la fecha debe ser YYYY-MM-DD.", modificado: false };
+  if (msi !== null && (!Number.isInteger(msi) || msi < 2 || msi > 60)) {
+    return { texto: "Error: los meses sin intereses deben estar entre 2 y 60.", modificado: false };
+  }
 
   const categorias = await obtenerCategorias();
   const { categoria, parciales, candidatas } = resolverCategoriaPorNombre(categorias, nombreCat, tipo);
@@ -219,16 +230,24 @@ export async function ejecutarRegistrarMovimiento(argumentosCrudos: string, clav
   }
 
   let clienteId: string | null = null;
-  let metodoFinal: MetodoPago = metodo;
+  let metodoFinal: MetodoPagoTransaccion = metodo;
   let nombreCuentaUsada: string | null = null;
+  let nombreTarjetaUsada: string | null = null;
 
   try {
     if (tipo === "ingreso" && nombreCliente) {
       const creado = await crearCliente(nombreCliente);
       clienteId = creado.id;
     }
-    const cuenta = typeof parsed.cuenta === "string" && parsed.cuenta.trim() ? resolverCuenta(await obtenerCuentas(), parsed.cuenta) : null;
-    if (cuenta) {
+    const usaCredito = Boolean(nombreTarjeta) || metodo === "credito" || msi !== null;
+    const tarjeta = usaCredito ? resolverTarjetaCredito(await obtenerTarjetasCredito(), nombreTarjeta) : null;
+    const cuenta = !usaCredito && typeof parsed.cuenta === "string" && parsed.cuenta.trim()
+      ? resolverCuenta(await obtenerCuentas(), parsed.cuenta)
+      : null;
+    if (tarjeta) {
+      metodoFinal = "credito";
+      nombreTarjetaUsada = tarjeta.name;
+    } else if (cuenta) {
       metodoFinal = cuenta.metodo_pago;
       nombreCuentaUsada = cuenta.nombre;
     }
@@ -243,6 +262,8 @@ export async function ejecutarRegistrarMovimiento(argumentosCrudos: string, clav
       clave_solicitud: claveSolicitud,
       ...(typeof parsed.prestamo_id === "string" ? { movimiento_relacionado_id: parsed.prestamo_id } : {}),
       ...(cuenta ? { cuenta_id: cuenta.id } : {}),
+      ...(tarjeta ? { credit_card_id: tarjeta.id } : {}),
+      ...(msi ? { installments_total: msi } : {}),
       ...(parsed.naturaleza ? { naturaleza: parsed.naturaleza as NaturalezaMovimiento } : {}),
       ...(Array.isArray(parsed.etiquetas) ? { etiquetas: parsed.etiquetas.filter((x): x is string => typeof x === "string") } : {}),
     });
@@ -251,7 +272,9 @@ export async function ejecutarRegistrarMovimiento(argumentosCrudos: string, clav
   }
 
   return {
-    texto: `Movimiento registrado: ${tipo} de ${formatearMonto(monto)} en ${categoria.nombre}${nombreCuentaUsada ? ` · cuenta ${nombreCuentaUsada}` : ""} (${metodoFinal})${descripcion ? ` — ${descripcion}` : ""}${nombreCliente ? ` · cliente ${nombreCliente}` : ""}.`,
+    texto: `Movimiento registrado: ${tipo} de ${formatearMonto(monto)}${msi ? ` a ${msi} MSI` : ""} en ${categoria.nombre}${
+      nombreTarjetaUsada ? ` · tarjeta de crédito ${nombreTarjetaUsada}` : nombreCuentaUsada ? ` · cuenta ${nombreCuentaUsada}` : ""
+    } (${metodoFinal})${descripcion ? ` — ${descripcion}` : ""}${nombreCliente ? ` · cliente ${nombreCliente}` : ""}.`,
     modificado: true,
   };
 }

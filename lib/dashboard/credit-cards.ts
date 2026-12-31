@@ -67,6 +67,7 @@ export async function exigirTarjetaCredito(id: string): Promise<TarjetaCredito> 
 export interface GuardarTarjetaCreditoInput {
   id?: string;
   name: string;
+  bank?: string | null;
   credit_limit: number;
   closing_day: number;
   due_day: number;
@@ -79,6 +80,7 @@ const COLORES_VALIDOS = /^#[0-9a-fA-F]{6}$/;
 export async function guardarTarjetaCredito(input: GuardarTarjetaCreditoInput): Promise<TarjetaCredito> {
   const name = input.name.trim();
   if (!name || name.length > 80) throw new Error("Usa un nombre de hasta 80 caracteres.");
+  const bank = input.bank?.trim().slice(0, 80) || null;
   const creditLimit = montoPositivo(input.credit_limit);
   const closingDay = Math.trunc(Number(input.closing_day));
   const dueDay = Math.trunc(Number(input.due_day));
@@ -97,48 +99,57 @@ export async function guardarTarjetaCredito(input: GuardarTarjetaCreditoInput): 
   const db = await createClient();
   const user = await exigirUsuario(db);
 
+  const camposBase = {
+    name,
+    credit_limit: creditLimit,
+    closing_day: closingDay,
+    due_day: dueDay,
+    color,
+    last_four: lastFourRaw,
+  };
+
   if (input.id) {
     await exigirTarjetaCredito(input.id);
-    const { data, error } = await db
+    let res = await db
       .from("credit_cards")
-      .update({
-        name,
-        credit_limit: creditLimit,
-        closing_day: closingDay,
-        due_day: dueDay,
-        color,
-        last_four: lastFourRaw,
-        updated_at: new Date().toISOString(),
-      })
+      .update({ ...camposBase, bank, updated_at: new Date().toISOString() })
       .eq("id", input.id)
       .eq("user_id", user.id)
       .select("*")
       .single();
-    if (error) {
-      if (esErrorEsquemaTarjetas(`${error.code ?? ""} ${error.message}`)) throw new Error(ERROR_MIGRACION);
-      throw errorDeBaseDatos(error);
+    if (res.error && (res.error.code === "42703" || /column.*bank.*does not exist|could not find.*bank/i.test(res.error.message))) {
+      res = await db
+        .from("credit_cards")
+        .update({ ...camposBase, updated_at: new Date().toISOString() })
+        .eq("id", input.id)
+        .eq("user_id", user.id)
+        .select("*")
+        .single();
     }
-    return normalizarTarjetaCredito(data as TarjetaCredito);
+    if (res.error) {
+      if (esErrorEsquemaTarjetas(`${res.error.code ?? ""} ${res.error.message}`)) throw new Error(ERROR_MIGRACION);
+      throw errorDeBaseDatos(res.error);
+    }
+    return normalizarTarjetaCredito(res.data as TarjetaCredito);
   }
 
-  const { data, error } = await db
+  let res = await db
     .from("credit_cards")
-    .insert({
-      user_id: user.id,
-      name,
-      credit_limit: creditLimit,
-      closing_day: closingDay,
-      due_day: dueDay,
-      color,
-      last_four: lastFourRaw,
-    })
+    .insert({ user_id: user.id, ...camposBase, bank })
     .select("*")
     .single();
-  if (error) {
-    if (esErrorEsquemaTarjetas(`${error.code ?? ""} ${error.message}`)) throw new Error(ERROR_MIGRACION);
-    throw errorDeBaseDatos(error);
+  if (res.error && (res.error.code === "42703" || /column.*bank.*does not exist|could not find.*bank/i.test(res.error.message))) {
+    res = await db
+      .from("credit_cards")
+      .insert({ user_id: user.id, ...camposBase })
+      .select("*")
+      .single();
   }
-  return normalizarTarjetaCredito(data as TarjetaCredito);
+  if (res.error) {
+    if (esErrorEsquemaTarjetas(`${res.error.code ?? ""} ${res.error.message}`)) throw new Error(ERROR_MIGRACION);
+    throw errorDeBaseDatos(res.error);
+  }
+  return normalizarTarjetaCredito(res.data as TarjetaCredito);
 }
 
 export async function eliminarTarjetaCredito(id: string): Promise<{ modo: "eliminada" | "archivada" }> {

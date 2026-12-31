@@ -8,6 +8,7 @@ import { esConsumo, naturalezaDe } from "@/lib/finance/ledger";
 import { calcularMargenRegistrado } from "@/lib/finance/planning";
 import { hoyISOEnMexico } from "@/lib/dates";
 import { proyectarRendimientos } from "@/lib/finance/returns";
+import { construirGuiaTarjeta } from "@/lib/finance/credit-cards";
 import { NOMBRES_NATURALEZA } from "@/lib/finance/types";
 
 function formatearLineaTransaccion(t: TransaccionConCategoria): string {
@@ -117,12 +118,23 @@ export function construirSystemPrompt(datos: {
       deudaTotal: actual.finanzas.tarjetasCredito.deudaTotal,
       saldoAlCorteTotal: actual.finanzas.tarjetasCredito.saldoAlCorteTotal,
       limiteTotal: actual.finanzas.tarjetasCredito.limiteTotal,
-      tarjetas: actual.finanzas.tarjetasCredito.tarjetas.map(tc => ({
-        id: tc.id, nombre: tc.name, ultimos4: tc.last_four, limite: tc.credit_limit, saldoActual: tc.saldoActual,
-        saldoAlCorte: tc.saldoAlCorte, disponible: tc.limiteDisponible, utilizacionPct: tc.utilizacionPct,
-        proximoCorte: tc.proximoCorte, diasParaCorte: tc.diasParaCorte, fechaLimitePago: tc.fechaLimitePago,
-        diasParaPago: tc.diasParaPago, alertaPagoProximo: tc.alertaPagoProximo,
-      })),
+      disponibleTotal: actual.finanzas.tarjetasCredito.disponibleTotal,
+      tarjetas: actual.finanzas.tarjetasCredito.tarjetas.map(tc => {
+        const guia = construirGuiaTarjeta(tc, hoyISOEnMexico());
+        return {
+          id: tc.id, nombre: tc.name, banco: tc.bank ?? null, ultimos4: tc.last_four,
+          limite: tc.credit_limit, saldoActual: tc.saldoActual, saldoAlCorte: tc.saldoAlCorte,
+          saldoCicloActual: tc.saldoCicloActual, msiFuturo: tc.msiFuturo,
+          disponible: tc.limiteDisponible, utilizacionPct: tc.utilizacionPct,
+          nivelUtilizacion: tc.nivelUtilizacion, diaCorte: tc.closing_day, diaLimitePago: tc.due_day,
+          ultimoCorte: tc.ultimoCorte, proximoCorte: tc.proximoCorte, diasParaCorte: tc.diasParaCorte,
+          fechaLimitePago: tc.fechaLimitePago, diasParaPago: tc.diasParaPago,
+          cortePagado: tc.cortePagado, pagoVencido: tc.pagoVencido, alertaPagoProximo: tc.alertaPagoProximo,
+          mejorDiaCompra: guia.mejorDiaCompra, fechaPagoMejorDia: guia.fechaPagoMejorDia,
+          diasFinanciamientoGratis: guia.diasFinanciamientoGratis, limiteSaludable30: guia.limiteSaludable30,
+          planPasoAPaso: guia.pasos.map(p => ({ etiqueta: p.etiqueta, fecha: p.fecha, monto: p.monto ?? 0, titulo: p.titulo })),
+        };
+      }),
     } : null,
     proyeccion30DiasConSaldoConstante: proyectarRendimientos(actual.finanzas.cuentas, 30, hoyISOEnMexico()),
   }) : "(modelo básico de cuentas)";
@@ -183,7 +195,15 @@ Reglas de comportamiento y formato:
   - Usa consultar_resumen_financiero para comparar periodos completos, verificar saldos después de una acción o responder ingresos históricos, y \`comparativaMesAnterior\` para explicar cambios porcentuales respecto al mes previo. Los totales por naturaleza no se suman todos como si fueran ingresos.
   - Registrar movimientos, traspasos, intereses, metas, presupuestos, pagos recurrentes o categorías requiere que el usuario lo pida; preguntar cuánto produciría algo es una consulta, no una orden de acreditarlo.
   - Si pide cuánto puede gastar esta semana, usa el margen calculado después de compromisos registrados. No presupongas ingresos futuros ni gastos que no consten; indica brevemente si hay movimientos pendientes de clasificar.
-  - Las herramientas adicionales permiten \`registrar_traspaso\`, \`registrar_rendimiento\`, \`configurar_rendimiento_automatico\`, \`marcar_recurrente_pagado\`, \`crear_gasto_recurrente\`, \`crear_categoria\`, \`guardar_presupuesto\`, \`guardar_meta\` (con cuenta opcional vinculada) y \`reclasificar_movimientos\`. Tras modificar datos, verifica el resultado si vas a dar saldos nuevos; el resumen inicial del turno es anterior a esas modificaciones.
+  - **Tarjetas de crédito (TDC) y acompañamiento para principiantes**:
+    - Tienes el detalle real de cada tarjeta de crédito en \`tarjetasCredito\` (límite, saldo actual, **saldo al corte / pago para no generar intereses**, saldo del ciclo abierto, MSI futuros, fecha de corte, fecha límite de pago, días restantes, % de utilización, \`mejorDiaCompra\`, \`diasFinanciamientoGratis\` y \`planPasoAPaso\`).
+    - Cuando el usuario pregunte cómo usar su tarjeta de crédito, cuándo pagar o cuánto pagar, guíalo de forma clara y pedagógica paso a paso con sus **fechas y montos exactos**:
+      1) Qué monto pagar primero (\`saldoAlCorte\`, pago para no generar intereses) y antes de qué fecha (\`fechaLimitePago\`).
+      2) Qué compras entran en el próximo corte (\`proximoCorte\`, \`saldoCicloActual\`) y cuándo se pagarán después.
+      3) Cuál es el mejor día para compras grandes (\`mejorDiaCompra\`, al día siguiente del corte, para obtener hasta \`diasFinanciamientoGratis\` días sin intereses) y cómo cuidar su utilización debajo del 30% (\`limiteSaludable30\`).
+    - Nunca cuentes el pago a una tarjeta (\`credit_card_payment\`) como un gasto nuevo: es una transferencia interna desde la cuenta origen hacia la tarjeta.
+    - Puedes registrar gastos en tarjeta de crédito (contado o MSI con \`meses_sin_intereses\`) usando \`registrar_movimiento\` con \`tarjeta_credito\`, registrar pagos a una tarjeta con \`pagar_tarjeta_credito\`, y marcar o adelantar pagos fijos (incluso con tarjeta de crédito o cubriendo un mes futuro con \`mes_cubierto\`) usando \`marcar_recurrente_pagado\`.
+  - Las herramientas adicionales permiten \`registrar_traspaso\`, \`pagar_tarjeta_credito\`, \`registrar_rendimiento\`, \`configurar_rendimiento_automatico\`, \`marcar_recurrente_pagado\`, \`crear_gasto_recurrente\`, \`crear_categoria\`, \`guardar_presupuesto\`, \`guardar_meta\` (con cuenta opcional vinculada) y \`reclasificar_movimientos\`. Tras modificar datos, verifica el resultado si vas a dar saldos nuevos; el resumen inicial del turno es anterior a esas modificaciones.
   - No eres un asesor bursátil ni fiscal licenciado; no recomiendes acciones o criptomonedas específicas. Enfócate en optimización de gastos, flujo de efectivo, presupuestos, control de compras hormiga y metas de ahorro.
   - Basa tus respuestas estrictamente en los datos reales — no inventes cifras ni compras.
   - Si los egresos del mes superan los ingresos pero el saldo total disponible no es negativo, explica que se cubrió con el saldo inicial (arrastre) sin describirlo como saldo negativo.

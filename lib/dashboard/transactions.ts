@@ -1,6 +1,6 @@
 import { errorDeBaseDatos } from "@/lib/dashboard/errors";
 import { createClient } from "@/lib/supabase/server";
-import { rangoDelMes } from "@/lib/dates";
+import { esFechaISO, primerDiaDelMes, rangoDelMes } from "@/lib/dates";
 import { esMetodoPagoTransaccion, fechaOHoy, exigirUsuario, exigirCategoriaDelUsuario, exigirClienteDelUsuario } from "@/lib/dashboard/shared";
 import { montoPositivo } from "@/lib/dashboard/validation";
 import type { MetodoPagoTransaccion } from "@/lib/types";
@@ -26,6 +26,8 @@ export interface NuevaTransaccion {
   cuenta_destino_id?: string | null;
   credit_card_id?: string | null;
   installments_total?: number | null;
+  /** Primer día del mes (YYYY-MM-01) que cubre un pago recurrente (permite adelantar meses siguientes). */
+  periodo_cubierto?: string | null;
   etiquetas?: string[];
   requiere_revision?: boolean;
   motivo_revision?: string | null;
@@ -75,15 +77,45 @@ export async function crearTransaccion(input: NuevaTransaccion): Promise<{ id: s
   }
 
   const fecha = fechaOHoy(input.fecha);
+  let periodoCubierto: string | null = null;
+  if (input.periodo_cubierto) {
+    if (!esFechaISO(input.periodo_cubierto) || !input.periodo_cubierto.endsWith("-01")) {
+      throw new Error("El mes cubierto debe tener formato YYYY-MM-01.");
+    }
+    periodoCubierto = input.periodo_cubierto;
+  }
+
   if (input.gasto_recurrente_id) {
     const recurrente = await supabase.from("gastos_recurrentes").select("id").eq("id", input.gasto_recurrente_id).eq("user_id", user.id).maybeSingle();
     if (recurrente.error) throw errorDeBaseDatos(recurrente.error);
     if (!recurrente.data || categoria.tipo !== "egreso") throw new Error("El gasto recurrente no es válido.");
-    const [anio, mes] = fecha.split("-").map(Number);
+    const [anio, mes] = (periodoCubierto ?? fecha).split("-").map(Number);
+    const mesObjetivoISO = primerDiaDelMes(anio, mes);
     const rango = rangoDelMes(anio, mes);
-    const existente = await supabase.from("transacciones").select("id").is("eliminado_en", null).eq("user_id", user.id).eq("gasto_recurrente_id", input.gasto_recurrente_id).gte("fecha", rango.inicio).lt("fecha", rango.finExclusivo).limit(1);
-    if (existente.error) throw errorDeBaseDatos(existente.error);
-    if (existente.data?.length) throw new Error("Este pago recurrente ya está registrado en ese mes.");
+    if (periodoCubierto) {
+      // Buscar duplicados por periodo_cubierto o pagos normales en ese mes
+      const { data: existentes, error: eEx } = await supabase
+        .from("transacciones")
+        .select("id, fecha, periodo_cubierto")
+        .is("eliminado_en", null)
+        .eq("user_id", user.id)
+        .eq("gasto_recurrente_id", input.gasto_recurrente_id);
+      if (eEx) {
+        if (eEx.code === "42703" || /periodo_cubierto/i.test(eEx.message)) {
+          throw new Error("Falta ejecutar la migración más reciente en Supabase para adelantar pagos fijos.");
+        }
+        throw errorDeBaseDatos(eEx);
+      }
+      const yaCubierto = (existentes ?? []).some(row => {
+        const cub = (row.periodo_cubierto as string | null) ?? `${String(row.fecha).slice(0, 7)}-01`;
+        return cub === mesObjetivoISO;
+      });
+      if (yaCubierto) throw new Error("Este pago recurrente ya está cubierto para ese mes.");
+    } else {
+      const existente = await supabase.from("transacciones").select("id").is("eliminado_en", null).eq("user_id", user.id).eq("gasto_recurrente_id", input.gasto_recurrente_id).gte("fecha", rango.inicio).lt("fecha", rango.finExclusivo).limit(1);
+      if (existente.error) throw errorDeBaseDatos(existente.error);
+      if (existente.data?.length) throw new Error("Este pago recurrente ya está registrado en ese mes.");
+    }
   }
 
   const etiquetasLimpias = (input.etiquetas ?? []).map(x => x.trim()).filter(Boolean).slice(0, 12);
@@ -157,6 +189,9 @@ export async function crearTransaccion(input: NuevaTransaccion): Promise<{ id: s
   };
   if (tarjeta) {
     filaInsert.credit_card_id = tarjeta.id;
+  }
+  if (periodoCubierto) {
+    filaInsert.periodo_cubierto = periodoCubierto;
   }
 
   const { data: creada, error } = await supabase.from("transacciones").insert(filaInsert).select("id").single();

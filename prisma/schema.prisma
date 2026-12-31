@@ -84,6 +84,7 @@ model Transaccion {
   installmentsTotal       Int?      @map("installments_total")
   installmentNumber       Int?      @map("installment_number")
   installmentGroupId      String?   @map("installment_group_id") @db.Uuid
+  periodoCubierto         DateTime? @map("periodo_cubierto") @db.Date
   etiquetas               String[]  @default([])
   requiereRevision        Boolean   @default(false) @map("requiere_revision")
   motivoRevision          String?   @map("motivo_revision")
@@ -107,6 +108,7 @@ model CreditCard {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId         String   @map("user_id") @db.Uuid
   name           String
+  bank           String?
   creditLimit    Decimal  @map("credit_limit") @db.Decimal
   closingDay     Int      @map("closing_day")
   dueDay         Int      @map("due_day")
@@ -117,7 +119,8 @@ model CreditCard {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz
 
-  transacciones Transaccion[]
+  transacciones     Transaccion[]
+  gastosRecurrentes GastoRecurrente[]
 
   @@unique([id, userId])
   @@index([userId, createdAt])
@@ -172,12 +175,14 @@ model GastoRecurrente {
   nombre      String
   monto       Decimal  @db.Decimal
   diaCobro    Int      @map("dia_cobro")
-  categoriaId String?  @map("categoria_id") @db.Uuid
-  /// Valores válidos: 'tarjeta' | 'efectivo' (CHECK constraint en la BD, no modelado aquí).
-  metodoPago  String   @default("tarjeta") @map("metodo_pago")
-  creadoEn    DateTime @default(now()) @map("creado_en") @db.Timestamptz
+  categoriaId  String?  @map("categoria_id") @db.Uuid
+  /// Valores válidos: 'tarjeta' | 'efectivo' | 'credito' (CHECK constraint en la BD, no modelado aquí).
+  metodoPago   String   @default("tarjeta") @map("metodo_pago")
+  creditCardId String?  @map("credit_card_id") @db.Uuid
+  creadoEn     DateTime @default(now()) @map("creado_en") @db.Timestamptz
 
   categoria     Categoria?    @relation(fields: [categoriaId], references: [id])
+  creditCard    CreditCard?   @relation(fields: [creditCardId], references: [id])
   transacciones Transaccion[]
 
   archivada Boolean @default(false)
@@ -249,6 +254,8 @@ model CuentaFinanciera {
   tipo               String
   metodoPago         String    @map("metodo_pago")
   banco              String?
+  color              String?
+  ultimosCuatro      String?   @map("ultimos_cuatro")
   excluidaDisponible Boolean   @default(false) @map("excluida_disponible")
   archivada          Boolean   @default(false)
   grupoRendimiento   String?   @map("grupo_rendimiento")

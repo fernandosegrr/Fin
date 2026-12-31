@@ -9,7 +9,7 @@ import { BottomNavigationBar, type TabId } from "@/components/bottom-navigation-
 import { crearTransaccion, eliminarTransaccion } from "@/app/dashboard/actions";
 import { hoyISOEnMexico } from "@/lib/dates";
 import { formatearMonto } from "@/lib/format";
-import type { MetodoPago } from "@/lib/types";
+import type { MetodoPagoTransaccion } from "@/lib/types";
 import { useDashboardData, type DashboardInitialData } from "./dashboard/use-dashboard-data";
 import { useDashboardRealtime } from "./dashboard/use-dashboard-realtime";
 import { DashboardContent, type CuentasSubTab, type PlanSubTab } from "./dashboard/dashboard-content";
@@ -77,8 +77,10 @@ export function DashboardContainer({
     categoria_id: string;
     monto: number;
     descripcion: string;
-    metodo_pago: MetodoPago;
-    cuenta_id?: string;
+    metodo_pago: MetodoPagoTransaccion;
+    cuenta_id?: string | null;
+    credit_card_id?: string | null;
+    periodo_cubierto?: string | null;
     gasto_recurrente_id: string;
     fecha: string;
   }) => {
@@ -89,6 +91,8 @@ export function DashboardContainer({
         descripcion: pago.descripcion,
         metodo_pago: pago.metodo_pago,
         cuenta_id: pago.cuenta_id,
+        credit_card_id: pago.credit_card_id,
+        periodo_cubierto: pago.periodo_cubierto,
         gasto_recurrente_id: pago.gasto_recurrente_id,
         fecha: pago.fecha,
       });

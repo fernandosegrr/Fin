@@ -38,6 +38,8 @@ export async function guardarCuenta(input: {
   nombre: string;
   tipo: CuentaFinanciera["tipo"];
   banco?: string | null;
+  color?: string | null;
+  ultimos_cuatro?: string | null;
   remunerada?: boolean;
   rendimiento_desde?: string | null;
   rendimiento_automatico?: boolean;
@@ -54,6 +56,10 @@ export async function guardarCuenta(input: {
   if (!nombre || nombre.length > 80) throw new Error("Usa un nombre de hasta 80 caracteres.");
   if (!["efectivo", "principal", "ahorro", "reserva"].includes(input.tipo)) throw new Error("El tipo de cuenta no es válido.");
   if (input.rendimiento_desde && !esFechaISO(input.rendimiento_desde)) throw new Error("La fecha no es válida.");
+  const colorRaw = input.color?.trim() || null;
+  if (colorRaw && !/^#[0-9a-fA-F]{6}$/.test(colorRaw)) throw new Error("El color seleccionado no es válido.");
+  const digitosRaw = input.tipo === "efectivo" ? null : (input.ultimos_cuatro?.trim() || null);
+  if (digitosRaw && !/^[0-9]{4}$/.test(digitosRaw)) throw new Error("Los últimos 4 dígitos deben ser exactamente 4 números.");
   const tasa = Number(input.tasa_anual ?? 0), impuesto = Number(input.retencion_anual ?? 0);
   if (![tasa, impuesto].every(n => Number.isFinite(n) && n >= 0 && n <= 100)) throw new Error("Las tasas deben estar entre 0 y 100%.");
   const existente = input.id ? await exigirCuenta(input.id) : null;
@@ -87,6 +93,8 @@ export async function guardarCuenta(input: {
   }
   const payload = {
     nombre, tipo: input.tipo, banco: input.banco?.trim() || null,
+    color: colorRaw,
+    ultimos_cuatro: digitosRaw,
     metodo_pago: input.tipo === "efectivo" ? "efectivo" : "tarjeta",
     excluida_disponible: input.tipo === "ahorro" || input.tipo === "reserva",
     grupo_rendimiento: grupoRendimiento,

@@ -17,7 +17,7 @@ import type { Categoria, Cliente, TransaccionConCategoria } from "@/lib/types";
 import { useEscapeKey } from "@/lib/use-escape-key";
 import { destinoDelGasto, etiquetasConDestino, ETIQUETAS_DESTINO, DESTINOS_GASTO, NOMBRES_DESTINO, type DestinoGasto } from "@/lib/finance/spending";
 
-const campo = "mt-1 w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-3 py-2.5 text-sm focus:outline-none focus:border-[#286F50]";
+const campo = "mt-1 w-full min-w-0 max-w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-3 py-2.5 text-sm focus:outline-none focus:border-[#286F50]";
 
 const MODOS_PRINCIPALES: { id: NaturalezaMovimiento; label: string }[] = [
   { id: "egreso", label: "Gasto" },
@@ -408,7 +408,7 @@ export function AccountTransactionForm({
           role="dialog"
           aria-modal="true"
           aria-labelledby={idTitulo}
-          className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 shadow-2xl border border-[#DCE4DB]"
+          className="w-full max-w-lg max-h-[92dvh] overflow-y-auto overflow-x-hidden rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 shadow-2xl border border-[#DCE4DB]"
         >
           <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#DCE4DB]">
             <h3 className="text-base font-bold text-[#1C3028]" id={idTitulo}>
@@ -495,12 +495,12 @@ export function AccountTransactionForm({
                   Solo conozco el neto recibido
                 </label>
                 {!soloNeto ? (
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="text-xs font-medium">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="text-xs font-medium min-w-0">
                       Interés bruto
                       <input required value={bruto} onChange={e => setBruto(e.target.value)} inputMode="decimal" placeholder="0.00" className={campo} />
                     </label>
-                    <label className="text-xs font-medium">
+                    <label className="text-xs font-medium min-w-0">
                       Retención
                       <input required value={impuesto} onChange={e => setImpuesto(e.target.value)} inputMode="decimal" placeholder="0.00" className={campo} />
                     </label>
@@ -633,8 +633,8 @@ export function AccountTransactionForm({
             {/* 4. Cuenta(s) y Fecha */}
             {naturaleza === "traspaso" ? (
               <div className="space-y-2.5">
-                <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-                  <label className="text-xs font-medium text-[#5E7165]">
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-end gap-2">
+                  <label className="text-xs font-medium text-[#5E7165] min-w-0">
                     Desde
                     <select required value={cuentaId} onChange={e => setCuentaId(e.target.value)} className={campo}>
                       <option value="">Origen</option>
@@ -648,11 +648,11 @@ export function AccountTransactionForm({
                     onClick={intercambiarCuentas}
                     aria-label="Intercambiar cuentas"
                     title="Intercambiar cuentas"
-                    className="mb-0.5 flex h-10 w-10 items-center justify-center rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] text-[#5E7165] hover:text-[#286F50]"
+                    className="justify-self-center mb-0.5 flex h-10 w-10 items-center justify-center rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] text-[#5E7165] hover:text-[#286F50]"
                   >
                     <ArrowRightLeft size={15} />
                   </button>
-                  <label className="text-xs font-medium text-[#5E7165]">
+                  <label className="text-xs font-medium text-[#5E7165] min-w-0">
                     Hacia
                     <select required value={destino} onChange={e => setDestino(e.target.value)} className={campo}>
                       <option value="">Destino</option>
@@ -677,13 +677,13 @@ export function AccountTransactionForm({
                         setMedioPago("cuenta");
                         setConMsi(false);
                       }}
-                      className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                      className={`min-w-0 py-2 px-2 rounded-xl text-xs font-bold leading-tight text-center transition-all ${
                         medioPago === "cuenta"
                           ? "bg-white text-[#1C3028] border border-[#DCE4DB] shadow-sm"
                           : "text-[#5E7165] hover:text-[#1C3028]"
                       }`}
                     >
-                      Cuenta (débito / efectivo)
+                      Débito / Efectivo
                     </button>
                     <button
                       type="button"
@@ -692,13 +692,14 @@ export function AccountTransactionForm({
                         setMedioPago("credito");
                         if (!creditCardId && tarjetasActivas[0]) setCreditCardId(tarjetasActivas[0].id);
                       }}
-                      className={`py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                      className={`min-w-0 py-2 px-2 rounded-xl text-xs font-bold leading-tight inline-flex items-center justify-center gap-1.5 transition-all ${
                         medioPago === "credito"
                           ? "bg-[#EDF5EF] text-[#245C42] border border-[#286F50]/30 shadow-sm"
                           : "text-[#5E7165] hover:text-[#1C3028]"
                       }`}
                     >
-                      <CreditCard size={14} /> Tarjeta de crédito
+                      <CreditCard size={14} className="shrink-0" />
+                      <span className="truncate">Tarjeta crédito</span>
                     </button>
                   </div>
                 )}

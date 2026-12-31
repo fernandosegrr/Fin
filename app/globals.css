@@ -104,11 +104,11 @@ input[type="number"] {
 html.advisor-open, .advisor-open body { overflow: hidden; overscroll-behavior: none; }
 .dashboard-shell--advisor .dashboard-header, .dashboard-shell--advisor .page-heading { flex-shrink: 0; }
 .dashboard-shell--advisor .page-heading { padding-top: 14px; padding-bottom: 12px; }
-.dashboard-shell--advisor #contenido { flex: 1; min-height: 0; display: flex; }
-.advisor-host { display: flex; flex: 1; min-height: 0; }
-.advisor-panel { width: 100%; flex: 1; min-height: 0; }
+.dashboard-shell--advisor #contenido { flex: 1; min-height: 0; min-width: 0; max-width: 100%; display: flex; }
+.advisor-host { display: flex; flex: 1; min-height: 0; min-width: 0; max-width: 100%; }
+.advisor-panel { width: 100%; max-width: 100%; flex: 1; min-height: 0; min-width: 0; }
 .advisor-panel > div:first-child { flex-shrink: 0; }
-.advisor-messages { overflow-anchor: none; scrollbar-gutter: stable; }
+.advisor-messages { overflow-anchor: none; overflow-x: hidden; min-width: 0; max-width: 100%; scrollbar-gutter: stable; }
 @media (max-width: 1023px) {
   .dashboard-shell--advisor .page-heading > div:first-child { display: none; }
   .advisor-keyboard-open .dashboard-shell--advisor .dashboard-header,
@@ -202,12 +202,35 @@ button:disabled {
   top: 14px;
 }
 
-/* Modal accessibility */
+/* Modal accessibility & anti-overflow guards */
 .dashboard-shell [role="dialog"],
-body [role="dialog"] {
+body [role="dialog"],
+body [role="alertdialog"] {
   max-height: 92dvh;
+  max-width: 100%;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
+}
+
+[role="dialog"] form,
+[role="dialog"] label,
+[role="dialog"] input,
+[role="dialog"] select,
+[role="dialog"] textarea,
+[role="alertdialog"] form,
+[role="alertdialog"] label,
+[role="alertdialog"] input,
+[role="alertdialog"] select,
+[role="alertdialog"] textarea {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+input[type="date"] {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Responsive adjustments */

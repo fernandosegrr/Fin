@@ -9,6 +9,7 @@ export interface TarjetaCredito {
   id: string;
   user_id: string;
   name: string;
+  bank?: string | null;
   credit_limit: number;
   closing_day: number;
   due_day: number;
@@ -368,6 +369,7 @@ export function resumirTarjetasCredito(
 export function normalizarTarjetaCredito(raw: TarjetaCredito): TarjetaCredito {
   return {
     ...raw,
+    bank: raw.bank || null,
     credit_limit: aNumero(raw.credit_limit),
     current_balance: aNumero(raw.current_balance),
     closing_day: Math.trunc(Number(raw.closing_day)),
@@ -375,5 +377,116 @@ export function normalizarTarjetaCredito(raw: TarjetaCredito): TarjetaCredito {
     color: raw.color || "#1F4B38",
     last_four: raw.last_four || null,
     archived: Boolean(raw.archived),
+  };
+}
+
+export interface PasoGuiaTarjeta {
+  id: string;
+  estado: "urgente" | "pendiente" | "completado" | "futuro";
+  etiqueta: string;
+  fecha: string;
+  monto?: number;
+  titulo: string;
+  detalle: string;
+  puedePagar?: boolean;
+}
+
+export interface GuiaUsoTarjeta {
+  pasos: PasoGuiaTarjeta[];
+  mejorDiaCompra: string;
+  fechaPagoMejorDia: string;
+  diasFinanciamientoGratis: number;
+  limiteSaludable30: number;
+  usoSaludable: boolean;
+}
+
+/**
+ * Construye una guía paso a paso personalizada con fechas y montos reales
+ * para ayudar a usar la tarjeta de crédito sin pagar intereses.
+ */
+export function construirGuiaTarjeta(card: TarjetaCreditoResumen, hoyISO: string): GuiaUsoTarjeta {
+  const fechas = calcularFechasCiclo(card.closing_day, card.due_day, hoyISO);
+  const [pAnio, pMes] = fechas.proximoCorte.split("-").map(Number);
+  const sigAlProximo = mesSiguiente(pAnio, pMes);
+  const corteSubsiguiente = fechaEnMes(sigAlProximo.anio, sigAlProximo.mes, card.closing_day);
+  const mejorDiaCompra = sumarDiasISO(fechas.proximoCorte, 1);
+  const fechaPagoMejorDia = fechaLimiteParaCorte(corteSubsiguiente, card.closing_day, card.due_day);
+  const diasFinanciamientoGratis = Math.max(1, diferenciaDiasISO(mejorDiaCompra, fechaPagoMejorDia));
+  const limiteSaludable30 = Math.round(card.credit_limit * 0.3 * 100) / 100;
+
+  const pasos: PasoGuiaTarjeta[] = [];
+
+  // Paso 1: Pago del último corte cerrado
+  if (card.saldoAlCorte > 0) {
+    pasos.push({
+      id: "pago-corte",
+      estado: card.pagoVencido || card.diasParaPago <= 5 ? "urgente" : "pendiente",
+      etiqueta: card.pagoVencido ? "Acción inmediata" : "Paso 1 · Pago actual",
+      fecha: fechas.fechaLimiteUltimoCorte,
+      monto: card.saldoAlCorte,
+      titulo: card.pagoVencido ? "Paga tu corte vencido cuanto antes" : "Paga tu corte para no generar intereses",
+      detalle:
+        "Este es el monto exacto del ciclo anterior. Pagando esta cantidad antes de la fecha límite, el banco te cobra $0 de intereses.",
+      puedePagar: true,
+    });
+  } else if (card.cortePagado) {
+    pasos.push({
+      id: "corte-cubierto",
+      estado: "completado",
+      etiqueta: "Paso 1 · Al día",
+      fecha: fechas.ultimoCorte,
+      monto: 0,
+      titulo: "Tu último corte ya está pagado",
+      detalle: "¡Excelente! No debes nada del corte anterior y no generarás intereses en esta fecha límite.",
+    });
+  } else {
+    pasos.push({
+      id: "sin-adeudo-anterior",
+      estado: "completado",
+      etiqueta: "Paso 1 · Sin adeudo previo",
+      fecha: fechas.ultimoCorte,
+      monto: 0,
+      titulo: "No tienes saldo pendiente del corte anterior",
+      detalle: "Tu ciclo pasado cerró en $0. Lo que compres ahora se cobrará hasta el siguiente corte.",
+    });
+  }
+
+  // Paso 2: Próximo cierre de estado de cuenta
+  pasos.push({
+    id: "proximo-corte",
+    estado: "futuro",
+    etiqueta: "Paso 2 · Próximo corte",
+    fecha: fechas.proximoCorte,
+    monto: card.saldoCicloActual,
+    titulo: "Se cierra tu estado de cuenta de este ciclo",
+    detalle:
+      card.saldoCicloActual > 0
+        ? "Llevas este monto acumulado en el ciclo abierto. Todo lo que compres hasta este día se sumará a tu próximo pago."
+        : "Todo lo que compres desde hoy hasta esta fecha se agrupará en tu próximo estado de cuenta.",
+  });
+
+  // Paso 3: Siguiente fecha límite de pago (la del ciclo actualmente abierto)
+  const estimadoProximoPago = Math.round(card.saldoCicloActual * 100) / 100;
+  pasos.push({
+    id: "siguiente-pago",
+    estado: "futuro",
+    etiqueta: "Paso 3 · Siguiente pago",
+    fecha: fechas.fechaLimiteProximoCorte,
+    monto: estimadoProximoPago,
+    titulo:
+      estimadoProximoPago > 0
+        ? "Después paga lo de este ciclo sin intereses"
+        : "Fecha límite para pagar lo que compres en este ciclo",
+    detalle:
+      "Tendrás varios días de gracia después del corte para liquidar este ciclo. Si tienes compras a MSI, solo entra la mensualidad correspondiente.",
+  });
+
+  return {
+    pasos,
+    mejorDiaCompra,
+    fechaPagoMejorDia,
+    diasFinanciamientoGratis,
+    limiteSaludable30,
+    usoSaludable: card.utilizacionPct < 30,
   };
 }

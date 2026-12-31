@@ -9,10 +9,12 @@ import {
   Check,
   CheckCircle2,
   CreditCard,
+  Lightbulb,
   Loader2,
   Pencil,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -26,26 +28,20 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatearFechaCorta, hoyISOEnMexico } from "@/lib/dates";
 import { errorDeMonto, formatearMonto, parsearMonto } from "@/lib/format";
 import { naturalezaDe } from "@/lib/finance/ledger";
-import type {
-  CicloFacturacion,
-  ResumenTarjetasCredito,
-  TarjetaCredito,
-  TarjetaCreditoResumen,
+import {
+  construirGuiaTarjeta,
+  type CicloFacturacion,
+  type ResumenTarjetasCredito,
+  type TarjetaCredito,
+  type TarjetaCreditoResumen,
 } from "@/lib/finance/credit-cards";
 import type { CuentaConSaldo } from "@/lib/finance/types";
+import { detectarBanco, gradienteTarjeta, PALETA_COLORES_TARJETA } from "@/lib/finance/bank-brands";
+import { BankBrandPicker, BankLogo } from "./bank-logo";
 import { useEscapeKey } from "@/lib/use-escape-key";
 
 const campo =
-  "mt-1 w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-3 py-2.5 text-sm focus:border-[#286F50] focus:outline-none";
-
-const PALETA_TARJETAS = [
-  { hex: "#1F4B38", label: "Verde bosque" },
-  { hex: "#5B2C8D", label: "Morado Nu" },
-  { hex: "#153E75", label: "Azul banco" },
-  { hex: "#1E293B", label: "Grafito" },
-  { hex: "#8B2635", label: "Borgoña" },
-  { hex: "#0F766E", label: "Esmeralda" },
-];
+  "mt-1 w-full min-w-0 max-w-full rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-3 py-2.5 text-sm focus:border-[#286F50] focus:outline-none";
 
 type Avisar = (mensaje?: { texto: string; tipo?: "success" | "error" | "info" }) => void;
 
@@ -106,6 +102,10 @@ export function CreditCardsSection({
     () => tarjetas.find(t => t.id === tarjetaHistorialId) ?? tarjetas[0] ?? null,
     [tarjetas, tarjetaHistorialId],
   );
+  const guiaTarjeta = useMemo(
+    () => (tarjetaHistorial ? construirGuiaTarjeta(tarjetaHistorial, hoyISOEnMexico()) : null),
+    [tarjetaHistorial],
+  );
   const [vistaCiclo, setVistaCiclo] = useState<"actual" | "anteriores" | "msi">("actual");
   const [cicloAnteriorId, setCicloAnteriorId] = useState<string>("");
 
@@ -165,60 +165,6 @@ export function CreditCardsSection({
 
   return (
     <section id="tarjetas-credito" className="space-y-5">
-      {/* Encabezado y resumen global */}
-      <div className="finance-card p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EDF5EF] border border-[#DCE4DB] text-[#286F50]">
-              <CreditCard size={18} />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-[#1C3028]">Tarjetas de crédito</h2>
-              <p className="text-xs text-[#5E7165] mt-0.5">
-                Los gastos con tarjeta cuentan en tus presupuestos sin restar de tus cuentas líquidas; los pagos reducen tu deuda sin duplicar gastos.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setModalTarjeta({ abierto: true, editar: null })}
-            className="finance-action-primary shrink-0"
-          >
-            <Plus size={15} /> Nueva tarjeta
-          </button>
-        </div>
-
-        {tarjetas.length > 0 && (
-          <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-[#DCE4DB]">
-            <div>
-              <p className="text-[11px] text-[#5E7165]">Deuda total</p>
-              <p className={`text-lg sm:text-xl font-bold tabular-nums money-value mt-0.5 ${resumen.deudaTotal > 0 ? "text-[#1C3028]" : "text-[#286F50]"}`}>
-                {formatearMonto(resumen.deudaTotal)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-[#5E7165]">Pago al corte</p>
-              <p className={`text-lg sm:text-xl font-bold tabular-nums money-value mt-0.5 ${resumen.saldoAlCorteTotal > 0 ? "text-[#A66E31]" : "text-[#286F50]"}`}>
-                {formatearMonto(resumen.saldoAlCorteTotal)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-[#5E7165]">Crédito disponible</p>
-              <p className="text-lg sm:text-xl font-bold tabular-nums money-value text-[#286F50] mt-0.5">
-                {formatearMonto(resumen.disponibleTotal)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-[#5E7165]">Línea total</p>
-              <p className="text-lg sm:text-xl font-bold tabular-nums money-value text-[#5E7165] mt-0.5">
-                {formatearMonto(resumen.limiteTotal)}
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* Estado vacío */}
       {tarjetas.length === 0 ? (
         <div className="finance-card p-8 text-center">
@@ -227,7 +173,7 @@ export function CreditCardsSection({
           </div>
           <h3 className="mt-3 text-base font-bold text-[#1C3028]">Aún no tienes tarjetas de crédito</h3>
           <p className="mt-1.5 text-xs text-[#5E7165] max-w-md mx-auto leading-relaxed">
-            Agrega tus tarjetas con su límite, día de corte y día límite de pago para controlar tu saldo al corte, tu porcentaje de utilización y compras a Meses Sin Intereses (MSI).
+            Agrega tu tarjeta con su límite, día de corte y día límite de pago. Te diremos exactamente cuánto y cuándo pagar para no generar intereses, y podrás llevar compras a Meses Sin Intereses (MSI).
           </p>
           <button
             type="button"
@@ -239,7 +185,28 @@ export function CreditCardsSection({
         </div>
       ) : (
         <>
-          {/* Grid de tarjetas visuales */}
+          {/* 1. Resumen global rápido + acceso discreto para agregar tarjeta */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-[#1C3028]">
+                {tarjetas.length} {tarjetas.length === 1 ? "tarjeta de crédito" : "tarjetas de crédito"}
+              </h2>
+              <p className="text-xs text-[#5E7165] mt-0.5">
+                Deuda total <strong className="money-value text-[#1C3028]">{formatearMonto(resumen.deudaTotal)}</strong>
+                {" · "}Pago al corte <strong className="money-value text-[#A66E31]">{formatearMonto(resumen.saldoAlCorteTotal)}</strong>
+                {" · "}Disponible <strong className="money-value text-[#286F50]">{formatearMonto(resumen.disponibleTotal)}</strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModalTarjeta({ abierto: true, editar: null })}
+              className="finance-action shrink-0"
+            >
+              <Plus size={15} /> Nueva tarjeta
+            </button>
+          </div>
+
+          {/* 2. Tarjetas visuales primero (protagonistas) */}
           <div className="grid items-start gap-4 sm:grid-cols-2">
             {tarjetas.map(card => {
               const barraColor =
@@ -262,17 +229,20 @@ export function CreditCardsSection({
                   <div
                     className="p-5 text-white relative"
                     style={{
-                      background: `linear-gradient(135deg, ${card.color} 0%, #14251D 100%)`,
+                      background: gradienteTarjeta(card.color, detectarBanco(card.bank, card.name)),
                     }}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-[11px] uppercase tracking-[0.14em] text-white/75 font-semibold">
-                          Tarjeta de crédito
-                        </p>
-                        <h3 className="text-lg font-bold mt-0.5">{card.name}</h3>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <BankLogo bank={card.bank} fallbackName={card.name} />
+                        <div className="min-w-0">
+                          <p className="text-[10px] uppercase tracking-[0.14em] text-white/75 font-semibold truncate">
+                            {card.bank || "Tarjeta de crédito"}
+                          </p>
+                          <h3 className="text-lg font-bold leading-tight truncate mt-0.5">{card.name}</h3>
+                        </div>
                       </div>
-                      <span className="text-xs font-mono tracking-widest bg-white/15 px-2.5 py-1 rounded-lg">
+                      <span className="shrink-0 text-xs font-mono tracking-widest bg-white/15 px-2.5 py-1 rounded-lg">
                         {card.last_four ? `•••• ${card.last_four}` : "CRÉDITO"}
                       </span>
                     </div>
@@ -420,6 +390,155 @@ export function CreditCardsSection({
               );
             })}
           </div>
+
+          {/* Guía inteligente paso a paso: cuándo y cuánto pagar para no generar intereses */}
+          {tarjetaHistorial && guiaTarjeta && (
+            <div className="finance-card p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EDF5EF] border border-[#DCE4DB] text-[#286F50]">
+                    <Sparkles size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold text-[#1C3028]">
+                      Tu plan paso a paso · {tarjetaHistorial.name}
+                    </h3>
+                    <p className="text-xs text-[#5E7165] mt-0.5">
+                      Sigue este orden con tus fechas reales para usar tu tarjeta de crédito sin pagar un solo peso de intereses.
+                    </p>
+                  </div>
+                </div>
+
+                {tarjetas.length > 1 && (
+                  <select
+                    aria-label="Elegir tarjeta para ver su guía"
+                    value={tarjetaHistorial.id}
+                    onChange={e => {
+                      setTarjetaHistorialId(e.target.value);
+                      setCicloAnteriorId("");
+                    }}
+                    className="rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-3 py-2 text-xs font-semibold text-[#1C3028] focus:border-[#286F50] focus:outline-none max-w-full"
+                  >
+                    {tarjetas.map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}{t.last_four ? ` (•••• ${t.last_four})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {/* Línea de tiempo de pasos */}
+              <ol className="grid gap-3 md:grid-cols-3">
+                {guiaTarjeta.pasos.map((paso, idx) => {
+                  const borde =
+                    paso.estado === "urgente"
+                      ? "border-rose-500/35 bg-[#FCF0ED]"
+                      : paso.estado === "pendiente"
+                        ? "border-amber-500/35 bg-amber-50/70"
+                        : paso.estado === "completado"
+                          ? "border-emerald-500/30 bg-[#EDF5EF]/75"
+                          : "border-[#DCE4DB] bg-[#F7F9F5]";
+                  const badge =
+                    paso.estado === "urgente"
+                      ? "bg-rose-500/15 text-[#AA524A]"
+                      : paso.estado === "pendiente"
+                        ? "bg-amber-500/15 text-[#A66E31]"
+                        : paso.estado === "completado"
+                          ? "bg-emerald-500/15 text-[#286F50]"
+                          : "bg-white text-[#5E7165] border border-[#DCE4DB]";
+
+                  return (
+                    <li key={paso.id} className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 min-w-0 ${borde}`}>
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${badge}`}>
+                            {paso.etiqueta}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#5E7165]">
+                            {formatearFechaCorta(paso.fecha)}
+                          </span>
+                        </div>
+
+                        <p className="text-sm font-bold text-[#1C3028] leading-snug">
+                          {idx + 1}. {paso.titulo}
+                        </p>
+
+                        {paso.monto !== undefined && paso.monto > 0 && (
+                          <p className="text-xl font-extrabold tabular-nums money-value text-[#1C3028]">
+                            {formatearMonto(paso.monto)}
+                          </p>
+                        )}
+
+                        <p className="text-xs text-[#5E7165] leading-relaxed">
+                          {paso.detalle}
+                        </p>
+                      </div>
+
+                      {paso.puedePagar && (
+                        <button
+                          type="button"
+                          onClick={() => setTarjetaAPagarManual(tarjetaHistorial)}
+                          className="finance-action-primary !min-h-9 !py-1.5 w-full text-xs"
+                        >
+                          <ArrowRightLeft size={13} /> Registrar este pago
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {/* Consejos prácticos personalizados */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3.5 text-xs flex items-start gap-2.5">
+                  <Lightbulb size={16} className="text-[#286F50] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="font-bold text-[#1C3028]">Mejor momento para una compra grande</p>
+                    <p className="text-[#5E7165] mt-1 leading-relaxed">
+                      Si compras a partir del <strong className="text-[#1C3028]">{formatearFechaCorta(guiaTarjeta.mejorDiaCompra)}</strong> (un día después de tu corte), tendrás hasta el{" "}
+                      <strong className="text-[#1C3028]">{formatearFechaCorta(guiaTarjeta.fechaPagoMejorDia)}</strong> (<strong>{guiaTarjeta.diasFinanciamientoGratis} días</strong> sin intereses) para pagarla.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] p-3.5 text-xs flex items-start gap-2.5">
+                  <CheckCircle2
+                    size={16}
+                    className={`shrink-0 mt-0.5 ${guiaTarjeta.usoSaludable ? "text-[#286F50]" : "text-[#A66E31]"}`}
+                  />
+                  <div className="min-w-0">
+                    <p className="font-bold text-[#1C3028]">
+                      {guiaTarjeta.usoSaludable ? "Buen nivel para tu historial crediticio" : "Cuida tu porcentaje de uso"}
+                    </p>
+                    <p className="text-[#5E7165] mt-1 leading-relaxed">
+                      {guiaTarjeta.usoSaludable
+                        ? <>Estás usando <strong>{tarjetaHistorial.utilizacionPct.toFixed(1)}%</strong> de tu línea. Mantener tu saldo debajo de <strong className="money-value text-[#1C3028]">{formatearMonto(guiaTarjeta.limiteSaludable30)}</strong> (30%) construye un gran historial.</>
+                        : <>Estás usando <strong>{tarjetaHistorial.utilizacionPct.toFixed(1)}%</strong> de tu línea. Para mejorar tu puntaje en Buró, procura mantenerla abajo de <strong className="money-value text-[#1C3028]">{formatearMonto(guiaTarjeta.limiteSaludable30)}</strong> (30%).</>}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Mini guía para primera tarjeta */}
+              <details className="rounded-2xl border border-[#DCE4DB] bg-white px-4 py-3 text-xs">
+                <summary className="font-semibold text-[#286F50] cursor-pointer">
+                  ¿Es tu primera tarjeta? 3 reglas de oro para no pagar intereses
+                </summary>
+                <ul className="mt-2.5 space-y-2 text-[#5E7165] list-disc pl-4 leading-relaxed">
+                  <li>
+                    <strong className="text-[#1C3028]">Día de corte (día {tarjetaHistorial.closing_day}):</strong> el banco suma tus compras del mes y genera tu estado de cuenta. No es el día que debes pagar todavía.
+                  </li>
+                  <li>
+                    <strong className="text-[#1C3028]">Fecha límite de pago (día {tarjetaHistorial.due_day}):</strong> es el último día para pagar tu <em>Pago para no generar intereses</em> (saldo al corte). Si lo cubres completo a tiempo, nunca pagas intereses.
+                  </li>
+                  <li>
+                    <strong className="text-[#1C3028]">Saldo al corte vs. Saldo total:</strong> si hiciste compras después de tu fecha de corte, aparecen en tu saldo total pero se pagan hasta el <em>siguiente</em> mes; no hace falta adelantarlas salvo que quieras liberar línea de crédito.
+                  </li>
+                </ul>
+              </details>
+            </div>
+          )}
 
           {/* Historial filtrado por ciclo de facturación */}
           {tarjetaHistorial && (
@@ -713,11 +832,12 @@ function CreditCardFormModal({
   onGuardado: Avisar;
 }) {
   const [name, setName] = useState(editar?.name ?? "");
+  const [bank, setBank] = useState(editar?.bank ?? detectarBanco(null, editar?.name)?.name ?? "");
   const [creditLimit, setCreditLimit] = useState(editar ? String(editar.credit_limit) : "");
   const [closingDay, setClosingDay] = useState(String(editar?.closing_day ?? 15));
   const [dueDay, setDueDay] = useState(String(editar?.due_day ?? 5));
   const [lastFour, setLastFour] = useState(editar?.last_four ?? "");
-  const [color, setColor] = useState(editar?.color ?? PALETA_TARJETAS[0].hex);
+  const [color, setColor] = useState(editar?.color ?? PALETA_COLORES_TARJETA[0].hex);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -741,6 +861,7 @@ function CreditCardFormModal({
       await guardarTarjetaCredito({
         id: editar?.id,
         name: name.trim(),
+        bank: bank.trim() || null,
         credit_limit: parsearMonto(creditLimit),
         closing_day: cierre,
         due_day: pago,
@@ -767,7 +888,7 @@ function CreditCardFormModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="titulo-modal-tarjeta"
-        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 max-h-[90dvh] overflow-y-auto border border-[#DCE4DB]"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 max-h-[90dvh] overflow-y-auto overflow-x-hidden border border-[#DCE4DB]"
       >
         <div className="flex items-center justify-between pb-3 border-b border-[#DCE4DB]">
           <h3 id="titulo-modal-tarjeta" className="text-base font-bold text-[#1C3028]">
@@ -779,20 +900,71 @@ function CreditCardFormModal({
         </div>
 
         <form onSubmit={guardar} className="mt-4 space-y-4">
-          <label className="block text-xs font-medium text-[#5E7165]">
-            Nombre de la tarjeta
-            <input
-              required
-              maxLength={80}
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="Ej. Nu Crédito, BBVA Azul, Amex…"
-              className={campo}
-            />
-          </label>
+          {/* Vista previa en vivo */}
+          <div
+            className="rounded-2xl p-4 text-white shadow-sm"
+            style={{ background: gradienteTarjeta(color, detectarBanco(bank, name)) }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <BankLogo bank={bank} fallbackName={name} size="sm" />
+                <div className="min-w-0">
+                  <p className="text-[10px] uppercase tracking-[0.14em] text-white/75 font-semibold truncate">
+                    {bank.trim() || "Tarjeta de crédito"}
+                  </p>
+                  <p className="font-bold text-sm truncate mt-0.5">{name.trim() || "Nombre de tu tarjeta"}</p>
+                </div>
+              </div>
+              <span className="shrink-0 text-[11px] font-mono bg-white/15 px-2 py-0.5 rounded-lg">
+                {lastFour ? `•••• ${lastFour}` : "CRÉDITO"}
+              </span>
+            </div>
+          </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-xs font-medium text-[#5E7165]">
+          <BankBrandPicker
+            value={bank}
+            onSelect={marca => {
+              if (!marca) {
+                setBank("");
+                return;
+              }
+              setBank(marca.name);
+              setColor(marca.color);
+              if (!name.trim()) setName(`${marca.name} Crédito`);
+            }}
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block text-xs font-medium text-[#5E7165] min-w-0">
+              Nombre de la tarjeta
+              <input
+                required
+                maxLength={80}
+                value={name}
+                onChange={e => setName(e.target.value)}
+                placeholder="Ej. Nu Crédito, BBVA Azul…"
+                className={campo}
+              />
+            </label>
+            <label className="block text-xs font-medium text-[#5E7165] min-w-0">
+              Banco o emisor (opcional)
+              <input
+                maxLength={80}
+                value={bank}
+                onChange={e => {
+                  const val = e.target.value;
+                  setBank(val);
+                  const detectado = detectarBanco(val);
+                  if (detectado) setColor(detectado.color);
+                }}
+                placeholder="Ej. Nu, BBVA, Amex…"
+                className={campo}
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block text-xs font-medium text-[#5E7165] min-w-0">
               Límite de crédito (MXN)
               <input
                 required
@@ -803,7 +975,7 @@ function CreditCardFormModal({
                 className={campo}
               />
             </label>
-            <label className="block text-xs font-medium text-[#5E7165]">
+            <label className="block text-xs font-medium text-[#5E7165] min-w-0">
               Últimos 4 dígitos (opcional)
               <input
                 inputMode="numeric"
@@ -816,8 +988,8 @@ function CreditCardFormModal({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-xs font-medium text-[#5E7165]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block text-xs font-medium text-[#5E7165] min-w-0">
               Día de corte (1–31)
               <input
                 required
@@ -829,7 +1001,7 @@ function CreditCardFormModal({
                 className={campo}
               />
             </label>
-            <label className="block text-xs font-medium text-[#5E7165]">
+            <label className="block text-xs font-medium text-[#5E7165] min-w-0">
               Día límite de pago (1–31)
               <input
                 required
@@ -845,20 +1017,32 @@ function CreditCardFormModal({
 
           <div>
             <span className="block text-xs font-medium text-[#5E7165] mb-2">Color de la tarjeta</span>
-            <div className="flex flex-wrap gap-2">
-              {PALETA_TARJETAS.map(opcion => (
+            <div className="flex flex-wrap items-center gap-2">
+              {PALETA_COLORES_TARJETA.map(opcion => (
                 <button
                   key={opcion.hex}
                   type="button"
                   aria-label={opcion.label}
-                  aria-pressed={color === opcion.hex}
+                  aria-pressed={color.toLowerCase() === opcion.hex.toLowerCase()}
                   onClick={() => setColor(opcion.hex)}
-                  className={`h-9 w-9 rounded-xl border-2 transition-transform ${
-                    color === opcion.hex ? "border-[#1C3028] scale-105 ring-2 ring-[#286F50]/30" : "border-transparent"
+                  className={`h-8 w-8 rounded-xl border-2 transition-transform ${
+                    color.toLowerCase() === opcion.hex.toLowerCase()
+                      ? "border-[#1C3028] scale-105 ring-2 ring-[#286F50]/30"
+                      : "border-transparent"
                   }`}
                   style={{ backgroundColor: opcion.hex }}
                 />
               ))}
+              <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4DB] bg-[#F7F9F5] px-2.5 py-1 text-[11px] font-medium text-[#5E7165] cursor-pointer">
+                <span>Otro</span>
+                <input
+                  type="color"
+                  aria-label="Elegir color personalizado"
+                  value={/^#[0-9a-fA-F]{6}$/.test(color) ? color : "#1F4B38"}
+                  onChange={e => setColor(e.target.value)}
+                  className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+                />
+              </label>
             </div>
           </div>
 
@@ -951,11 +1135,11 @@ function PayCreditCardModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="titulo-pagar-tarjeta"
-        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 max-h-[90dvh] overflow-y-auto border border-[#DCE4DB]"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white p-5 sm:p-6 max-h-[90dvh] overflow-y-auto overflow-x-hidden border border-[#DCE4DB]"
       >
-        <div className="flex items-center justify-between pb-3 border-b border-[#DCE4DB]">
-          <div>
-            <h3 id="titulo-pagar-tarjeta" className="text-base font-bold text-[#1C3028]">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#DCE4DB]">
+          <div className="min-w-0">
+            <h3 id="titulo-pagar-tarjeta" className="text-base font-bold text-[#1C3028] truncate">
               Pagar {card.name}
             </h3>
             <p className="text-xs text-[#5E7165]">
@@ -963,7 +1147,7 @@ function PayCreditCardModal({
               <strong className="money-value">{formatearMonto(card.saldoAlCorte)}</strong>
             </p>
           </div>
-          <button type="button" disabled={guardando} aria-label="Cerrar" onClick={onCerrar}>
+          <button type="button" className="shrink-0" disabled={guardando} aria-label="Cerrar" onClick={onCerrar}>
             <X size={20} />
           </button>
         </div>
@@ -976,14 +1160,14 @@ function PayCreditCardModal({
               disabled={card.saldoAlCorte <= 0}
               aria-pressed={opcion === "corte"}
               onClick={() => elegirOpcion("corte")}
-              className={`py-2 px-2 rounded-xl text-xs font-bold transition-all ${
+              className={`min-w-0 py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all ${
                 opcion === "corte"
                   ? "bg-white text-[#245C42] border border-[#286F50]/30 shadow-sm"
                   : "text-[#5E7165] hover:text-[#1C3028]"
               }`}
             >
-              Pago al corte
-              <span className="block text-[10px] font-semibold opacity-80 money-value">
+              <span className="block truncate">Al corte</span>
+              <span className="block text-[10px] font-semibold opacity-80 money-value truncate">
                 {formatearMonto(card.saldoAlCorte)}
               </span>
             </button>
@@ -992,14 +1176,14 @@ function PayCreditCardModal({
               disabled={card.saldoActual <= 0}
               aria-pressed={opcion === "total"}
               onClick={() => elegirOpcion("total")}
-              className={`py-2 px-2 rounded-xl text-xs font-bold transition-all ${
+              className={`min-w-0 py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all ${
                 opcion === "total"
                   ? "bg-white text-[#245C42] border border-[#286F50]/30 shadow-sm"
                   : "text-[#5E7165] hover:text-[#1C3028]"
               }`}
             >
-              Saldo total
-              <span className="block text-[10px] font-semibold opacity-80 money-value">
+              <span className="block truncate">Saldo total</span>
+              <span className="block text-[10px] font-semibold opacity-80 money-value truncate">
                 {formatearMonto(card.saldoActual)}
               </span>
             </button>
@@ -1007,14 +1191,14 @@ function PayCreditCardModal({
               type="button"
               aria-pressed={opcion === "personalizado"}
               onClick={() => elegirOpcion("personalizado")}
-              className={`py-2 px-2 rounded-xl text-xs font-bold transition-all ${
+              className={`min-w-0 py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all ${
                 opcion === "personalizado"
                   ? "bg-white text-[#245C42] border border-[#286F50]/30 shadow-sm"
                   : "text-[#5E7165] hover:text-[#1C3028]"
               }`}
             >
-              Otro monto
-              <span className="block text-[10px] font-medium opacity-75">Personalizado</span>
+              <span className="block truncate">Otro monto</span>
+              <span className="block text-[10px] font-medium opacity-75 truncate">Manual</span>
             </button>
           </div>
 
@@ -1052,8 +1236,8 @@ function PayCreditCardModal({
             </select>
           </label>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-xs font-medium text-[#5E7165]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block text-xs font-medium text-[#5E7165] min-w-0">
               Fecha de pago
               <input
                 required
@@ -1063,7 +1247,7 @@ function PayCreditCardModal({
                 className={campo}
               />
             </label>
-            <label className="block text-xs font-medium text-[#5E7165]">
+            <label className="block text-xs font-medium text-[#5E7165] min-w-0">
               Nota (opcional)
               <input
                 maxLength={200}

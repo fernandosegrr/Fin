@@ -3,10 +3,11 @@ import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { hoyISOEnMexico } from "@/lib/dates";
 import { formatearMonto, MONTO_MAXIMO, redondearMonto } from "@/lib/format";
-import { esMetodoPago, exigirUsuario, exigirCategoriaDelUsuario } from "@/lib/dashboard/shared";
+import { esMetodoPago, esMetodoPagoTransaccion, exigirUsuario, exigirCategoriaDelUsuario } from "@/lib/dashboard/shared";
 import { montoPositivo } from "@/lib/dashboard/validation";
 import { obtenerBalanceMensual } from "@/lib/dashboard/balance";
-import type { GastoRecurrente, MetodoPago, TipoCategoria } from "@/lib/types";
+import { exigirTarjetaCredito } from "@/lib/dashboard/credit-cards";
+import type { GastoRecurrente, MetodoPago, MetodoPagoTransaccion, TipoCategoria } from "@/lib/types";
 import type { ClienteSupabase } from "@/lib/dashboard/shared";
 
 // GASTOS RECURRENTES (ahora en Supabase, no localStorage)
@@ -31,7 +32,8 @@ export interface NuevoGastoRecurrente {
   monto: number;
   dia_cobro: number;
   categoria_id: string;
-  metodo_pago: MetodoPago;
+  metodo_pago: MetodoPagoTransaccion;
+  credit_card_id?: string | null;
 }
 
 export async function crearGastoRecurrente(input: NuevoGastoRecurrente): Promise<void> {
@@ -40,7 +42,7 @@ export async function crearGastoRecurrente(input: NuevoGastoRecurrente): Promise
   const monto = montoPositivo(input.monto);
   if (!Number.isInteger(input.dia_cobro) || input.dia_cobro < 1 || input.dia_cobro > 31) throw new Error("El día de cobro debe estar entre 1 y 31.");
   if (!input.categoria_id) throw new Error("Selecciona una categoría.");
-  if (!esMetodoPago(input.metodo_pago)) throw new Error("El método de pago no es válido.");
+  if (!esMetodoPagoTransaccion(input.metodo_pago)) throw new Error("El método de pago no es válido.");
 
   const supabase = await createClient();
   const user = await exigirUsuario(supabase);
@@ -48,18 +50,28 @@ export async function crearGastoRecurrente(input: NuevoGastoRecurrente): Promise
   if (categoria.tipo !== "egreso" || categoria.archivada || (categoria.naturaleza && categoria.naturaleza !== "egreso")) {
     throw new Error("Selecciona una categoría activa de consumo para la suscripción.");
   }
+  const creditCardId = input.metodo_pago === "credito" && input.credit_card_id
+    ? (await exigirTarjetaCredito(input.credit_card_id)).id
+    : null;
 
-  const { error } = await supabase.from("gastos_recurrentes").insert({
+  const insertRow: Record<string, unknown> = {
     user_id: user.id,
     nombre: input.nombre.trim(),
     monto,
     dia_cobro: input.dia_cobro,
     categoria_id: input.categoria_id,
     metodo_pago: input.metodo_pago,
-  });
+  };
+  if (creditCardId) insertRow.credit_card_id = creditCardId;
 
-  if (error) throw errorDeBaseDatos(error);
+  const { error } = await supabase.from("gastos_recurrentes").insert(insertRow);
 
+  if (error) {
+    if (error.code === "42703" || /credit_card_id|metodo_pago/i.test(error.message)) {
+      throw new Error("Falta ejecutar la migración más reciente en Supabase para guardar pagos fijos con tarjeta de crédito.");
+    }
+    throw errorDeBaseDatos(error);
+  }
 }
 
 export async function actualizarGastoRecurrente(
@@ -72,7 +84,7 @@ export async function actualizarGastoRecurrente(
   const monto = montoPositivo(input.monto);
   if (!Number.isInteger(input.dia_cobro) || input.dia_cobro < 1 || input.dia_cobro > 31) throw new Error("El día de cobro debe estar entre 1 y 31.");
   if (!input.categoria_id) throw new Error("Selecciona una categoría.");
-  if (!esMetodoPago(input.metodo_pago)) throw new Error("El método de pago no es válido.");
+  if (!esMetodoPagoTransaccion(input.metodo_pago)) throw new Error("El método de pago no es válido.");
 
   const supabase = await createClient();
   const user = await exigirUsuario(supabase);
@@ -80,21 +92,38 @@ export async function actualizarGastoRecurrente(
   if (categoria.tipo !== "egreso" || categoria.archivada || (categoria.naturaleza && categoria.naturaleza !== "egreso")) {
     throw new Error("Selecciona una categoría activa de consumo para la suscripción.");
   }
+  const creditCardId = input.metodo_pago === "credito" && input.credit_card_id
+    ? (await exigirTarjetaCredito(input.credit_card_id)).id
+    : null;
 
-  const { error } = await supabase
+  const base = {
+    nombre: input.nombre.trim(),
+    monto,
+    dia_cobro: input.dia_cobro,
+    categoria_id: input.categoria_id,
+    metodo_pago: input.metodo_pago,
+  };
+
+  let res = await supabase
     .from("gastos_recurrentes")
-    .update({
-      nombre: input.nombre.trim(),
-      monto,
-      dia_cobro: input.dia_cobro,
-      categoria_id: input.categoria_id,
-      metodo_pago: input.metodo_pago,
-    })
+    .update({ ...base, credit_card_id: creditCardId })
     .eq("id", id)
     .eq("user_id", user.id);
 
-  if (error) throw errorDeBaseDatos(error);
+  if (res.error && !creditCardId && input.metodo_pago !== "credito" && (res.error.code === "42703" || /credit_card_id/i.test(res.error.message))) {
+    res = await supabase
+      .from("gastos_recurrentes")
+      .update(base)
+      .eq("id", id)
+      .eq("user_id", user.id);
+  }
 
+  if (res.error) {
+    if (res.error.code === "42703" || /credit_card_id/i.test(res.error.message)) {
+      throw new Error("Falta ejecutar la migración más reciente en Supabase para guardar pagos fijos con tarjeta de crédito.");
+    }
+    throw errorDeBaseDatos(res.error);
+  }
 }
 
 export async function eliminarGastoRecurrente(id: string): Promise<void> {

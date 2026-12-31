@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   calcularFechasCiclo,
+  construirGuiaTarjeta,
   dividirEnMensualidades,
   nivelUtilizacionDe,
   resumirTarjetaCredito,
   resumirTarjetasCredito,
   type TarjetaCredito,
 } from "./finance/credit-cards";
+import { detectarBanco } from "./finance/bank-brands";
 import { resumirLibro } from "./finance/ledger";
 import { calcularMes } from "./finance/month-balance";
 import { calcularTotalesDetallados } from "./dashboard/calculations";
@@ -194,4 +196,63 @@ test("MSI divide en centavos exactos, reserva el límite total y solo cobra la m
   assert.equal(c.proximosMsi.length, 1);
   assert.equal(c.ciclosAnteriores[0].movimientos.length, 1);
   assert.equal(c.cicloActual.movimientos.length, 1);
+});
+
+test("construirGuiaTarjeta arma plan paso a paso con fechas reales y detecta bancos precargados", () => {
+  const card = tarjeta({ name: "Nu Crédito", credit_limit: 10000, closing_day: 15, due_day: 5 });
+  const filas: FilaFinanciera[] = [
+    mov(2000, "egreso", "2026-03-10", { cuenta_id: null, credit_card_id: card.id, metodo_pago: "credito" }),
+    mov(750, "egreso", "2026-03-22", { cuenta_id: null, credit_card_id: card.id, metodo_pago: "credito" }),
+  ];
+  const resumen = resumirTarjetaCredito(card, filas, "2026-04-02");
+  const guia = construirGuiaTarjeta(resumen, "2026-04-02");
+
+  assert.equal(guia.pasos.length, 3);
+  assert.equal(guia.pasos[0].estado, "urgente"); // faltan 3 días (<= 5) para el 5-abr
+  assert.equal(guia.pasos[0].monto, 2000);
+  assert.equal(guia.pasos[0].fecha, "2026-04-05");
+  assert.equal(guia.pasos[1].fecha, "2026-04-15");
+  assert.equal(guia.pasos[1].monto, 750);
+  assert.equal(guia.pasos[2].fecha, "2026-05-05");
+  assert.equal(guia.pasos[2].monto, 750);
+  assert.equal(guia.mejorDiaCompra, "2026-04-16");
+  assert.equal(guia.fechaPagoMejorDia, "2026-06-05");
+  assert.equal(guia.diasFinanciamientoGratis, 50);
+  assert.equal(guia.limiteSaludable30, 3000);
+  assert.equal(guia.usoSaludable, true);
+
+  assert.equal(detectarBanco("BBVA")?.id, "bbva");
+  assert.equal(detectarBanco(null, "Nu Crédito")?.id, "nu");
+  assert.equal(detectarBanco("Mercado Pago")?.id, "mercadopago");
+  assert.equal(detectarBanco("Revolut")?.id, "revolut");
+});
+
+test("adelantar un pago fijo (ej. Diri del mes siguiente) se carga hoy y deja cubierto el mes futuro", () => {
+  const cuentas = [cuenta("principal")];
+  const card = tarjeta({ id: "cc-nu", name: "Nu Crédito" });
+  const filas: FilaFinanciera[] = [
+    mov(200, "egreso", "2026-04-05", {
+      cuenta_id: null,
+      credit_card_id: card.id,
+      metodo_pago: "credito",
+      gasto_recurrente_id: "rec-diri",
+      periodo_cubierto: "2026-04-01",
+    }),
+    mov(200, "egreso", "2026-04-20", {
+      cuenta_id: null,
+      credit_card_id: card.id,
+      metodo_pago: "credito",
+      gasto_recurrente_id: "rec-diri",
+      periodo_cubierto: "2026-05-01",
+    }),
+  ];
+
+  const abril = calcularMes(cuentas, filas, [], 2026, 4, "2026-04-22", [card], filas);
+  assert.deepEqual(abril.recurrentesCobrados, ["rec-diri"]);
+  assert.deepEqual(abril.recurrentesAdelantados, { "rec-diri": ["2026-05-01"] });
+  assert.equal(abril.egresos, 400);
+
+  const mayo = calcularMes(cuentas, filas, [], 2026, 5, "2026-05-02", [card], filas);
+  assert.deepEqual(mayo.recurrentesCobrados, ["rec-diri"]);
+  assert.equal(mayo.egresos, 0);
 });

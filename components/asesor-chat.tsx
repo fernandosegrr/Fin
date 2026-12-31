@@ -31,10 +31,10 @@ interface Props {
 }
 
 const SUGERENCIAS = [
+  "¿Cuánto y cuándo debo pagar mi tarjeta de crédito para no generar intereses?",
   "¿Cuánto puedo gastar esta semana considerando mis pagos pendientes?",
   "Compara mis gastos de este mes contra el mes pasado",
-  "¿Cuánto han generado mis rendimientos automáticos?",
-  "Anota $50 de comida en efectivo",
+  "Anota $150 de comida con mi tarjeta de crédito",
 ];
 
 function formatearFechaCorta(iso: string): string {
@@ -165,7 +165,7 @@ export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props
         role="log"
         aria-label="Conversación con el asesor"
         aria-live="polite"
-        className="advisor-messages px-4 sm:px-6 py-5 space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0"
+        className="advisor-messages px-3 sm:px-6 py-5 space-y-4 overflow-y-auto overflow-x-hidden overscroll-contain flex-1 min-h-0 min-w-0 max-w-full"
       >
         {hayAnteriores && (
           <button type="button" onClick={cargarAnteriores} disabled={cargandoAnteriores} className="finance-action w-full">
@@ -206,7 +206,7 @@ export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props
                   key={s}
                   type="button"
                   onClick={() => enviarMensaje(s)}
-                  className="rounded-full border border-[#DCE4DB] bg-[#F7F9F5] px-3.5 py-2 text-xs font-semibold text-[#475C50] hover:border-emerald-400/40 hover:bg-emerald-500/10 hover:text-[#286F50] transition-all shadow-sm"
+                  className="max-w-full text-left rounded-2xl border border-[#DCE4DB] bg-[#F7F9F5] px-3.5 py-2 text-xs font-semibold text-[#475C50] hover:border-emerald-400/40 hover:bg-emerald-500/10 hover:text-[#286F50] transition-all shadow-sm"
                 >
                   {s}
                 </button>
@@ -218,9 +218,9 @@ export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props
         {!cargando &&
           !errorCarga &&
           mensajes.map((m) => (
-            <div key={m.id} className={`flex ${m.rol === "usuario" ? "justify-end" : "justify-start"}`}>
+            <div key={m.id} className={`flex min-w-0 max-w-full ${m.rol === "usuario" ? "justify-end" : "justify-start"}`}>
               <div
-                className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                className={`min-w-0 max-w-[94%] sm:max-w-[85%] overflow-hidden break-words [overflow-wrap:anywhere] rounded-2xl px-3.5 sm:px-4 py-3 text-sm leading-relaxed ${
                   m.rol === "usuario"
                     ? "bg-[#286F50] text-white font-normal"
                     : m.esError
@@ -229,8 +229,8 @@ export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props
                 }`}
               >
                 {m.rol === "usuario" || m.esError ? (
-                  <div>
-                    <span className="whitespace-pre-wrap">{m.contenido}</span>
+                  <div className="min-w-0">
+                    <span className="whitespace-pre-wrap break-words">{m.contenido}</span>
                     {m.esError && m.reintentoTexto && (
                       <div className="mt-2.5 flex justify-end">
                         <button
@@ -245,7 +245,7 @@ export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props
                     )}
                   </div>
                 ) : (
-                  <div>
+                  <div className="min-w-0 max-w-full">
                     <AdvisorMarkdown content={m.contenido} />
                     <div className="mt-2 pt-1.5 border-t border-[#DCE4DB]/60 flex items-center justify-between gap-2 text-[11px] text-[#7A897D]">
                       <div className="flex items-center gap-1.5">
@@ -342,7 +342,7 @@ export function AsesorChat({ anio, mes, onDatosCambiados, activo = true }: Props
             <Sparkles className="h-4 w-4" />
           </button>
         )}
-        <div className="flex-1 rounded-2xl bg-white border border-[#DCE4DB] px-4 py-2.5 focus-within:border-emerald-400/50 transition-colors">
+        <div className="flex-1 min-w-0 rounded-2xl bg-white border border-[#DCE4DB] px-3.5 py-2.5 focus-within:border-emerald-400/50 transition-colors">
           <textarea
             ref={textareaRef}
             value={texto}

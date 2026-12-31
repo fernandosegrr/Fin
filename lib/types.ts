@@ -34,6 +34,7 @@ export interface Transaccion {
   installments_total?: number | null;
   installment_number?: number | null;
   installment_group_id?: string | null;
+  periodo_cubierto?: string | null;
   etiquetas?: string[];
   requiere_revision?: boolean;
   motivo_revision?: string | null;
@@ -97,7 +98,8 @@ export interface GastoRecurrente {
   monto: number;
   dia_cobro: number; // 1-31
   categoria_id: string | null;
-  metodo_pago: MetodoPago;
+  metodo_pago: MetodoPagoTransaccion;
+  credit_card_id?: string | null;
   categoria?: Pick<Categoria, "id" | "nombre" | "tipo" | "grupo"> | null;
 }
 
@@ -143,8 +145,10 @@ export interface ResumenMes {
   egresosPorCategoria: EgresoPorCategoria[];
   /** Ingresos del mes agrupados por cliente/proyecto, de mayor a menor. */
   ingresosPorCliente: IngresoPorCliente[];
-  /** IDs de gastos recurrentes que ya generaron un cobro en este mes. */
+  /** IDs de gastos recurrentes que ya generaron un cobro en este mes (incluye pagos adelantados desde meses previos). */
   recurrentesCobrados: string[];
+  /** Meses futuros (YYYY-MM-01) ya cubiertos por adelantado para cada gasto recurrente. */
+  recurrentesAdelantados?: Record<string, string[]>;
   finanzas?: import("./finance/types").ResumenFinanciero;
 }
 
